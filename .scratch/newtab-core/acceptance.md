@@ -2,7 +2,7 @@
 
 按 `.scratch/newtab-core/spec.md` 的 63 条用户故事整理，用于在 Windows 侧 Chrome 里逐条勾选。
 
-准备：按 [README.md](../../README.md) 的「在 Chrome 里手动加载」加载 `.output/chrome-mv3`；准备一份包含中文标题、多级文件夹、带端口地址和不可打开书签的 Chrome 书签。打开新标签页后先按一次 `Tab` 或点击页面空白处，页面级快捷键才生效。
+准备：按 [README.md](../../README.md) 的「从源码构建并加载」加载 `.output/chrome-mv3`；准备一份包含中文标题、多级文件夹、带端口地址和不可打开书签的 Chrome 书签。打开新标签页后先按一次 `Tab` 或点击页面空白处，页面级快捷键才生效。
 
 ## 打开与浏览
 

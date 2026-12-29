@@ -2,6 +2,8 @@
 
 一个只读、纯本地的 Chrome 新标签页扩展：把 Chrome 原生**书签**按**文件夹**分组展示，支持不用切输入法的本地**拼音搜索**。书签照旧在 Chrome 里整理和同步，本**扩展**只负责显示和查找，永不修改书签、永不联网。
 
+[![Release](https://img.shields.io/github/v/release/smy-101/bookmark)](https://github.com/smy-101/bookmark/releases/latest)
+
 ## 功能
 
 - **浏览**：左侧**侧栏**列出 Chrome 的**文件夹**树（**书签栏**、**其他书签**，非空时还有「移动设备书签」）；**主视图**把**当前文件夹**的内容按**分组**排开——直属书签是最前面一组，之后每个子文件夹各一组，更深一层子文件夹显示为带数量的芯片。每条**书签**是一张**卡片**（网站图标、标题、域名），点击在新标签页打开，中键或 Ctrl/⌘ 点击**后台打开**。
@@ -9,6 +11,20 @@
 - **外观与偏好**：**主题**跟随系统 / 浅色 / 深色，**视图**网格 / 列表；主题、视图、侧栏是否收起在所有新标签页之间同步并在重启后保留；新标签页回到上次浏览的文件夹；第一帧就是正确主题，不闪白。
 - **快捷键与说明**：按 `?`（Shift+/）或点侧栏底部「快捷键与说明」，查看全部快捷键和规则。
 - **只读、安静**：没有壁纸、资讯、推荐、广告和统计，界面全部为简体中文。
+
+## 安装
+
+扩展还没有上架 Chrome Web Store，目前通过 GitHub Release 手动加载：
+
+1. 到 [Releases](https://github.com/smy-101/bookmark/releases/latest) 下载最新版的 `bookmark-newtab-<版本>-chrome.zip`，解压到一个不会被删掉的目录。
+2. 在 Chrome 地址栏打开 `chrome://extensions`，打开右上角的「开发者模式」。
+3. 点「加载已解压的扩展程序」，选择第 1 步解压出来的目录（里面有 `manifest.json`）。
+4. 打开新标签页（`Ctrl+T`），看到的就是本扩展。
+
+说明：
+
+- 更新到新版本：清空原目录，把新的 zip 解压进去，再到 `chrome://extensions` 点本扩展卡片上的「重新加载」按钮。
+- Chrome 对 `bookmarks` 权限的提示是「读取和更改您的书签」，这是它对该权限的固定措辞，不区分读写；本扩展实际只读取、不写入，见下文「只读与隐私」。
 
 ## 技术栈
 
@@ -32,7 +48,9 @@ npm install
 | `npm run smoke` | 先构建，再用 Edge headless 加载真实扩展并跑冒烟断言（Seam 2：扩展边界），截图写到 `.scratch/smoke/` |
 | `npm run zip` | 生产构建并打成 `.output/bookmark-newtab-<版本>-chrome.zip`，zip 根目录即 `manifest.json`，可直接上传 Chrome Web Store |
 
-## 在 Chrome 里手动加载
+## 从源码构建并加载
+
+只想使用扩展的话看上面的「安装」；这一节面向要改代码的人。
 
 1. 运行 `npm run build`（或开发模式 `npm run dev`）。
 2. 在 Chrome 地址栏打开 `chrome://extensions`，打开右上角「开发者模式」。
@@ -68,7 +86,7 @@ npm install
 
 1. 把 `package.json` 的 `version` 改成新版本并合并到 `main`。
 2. 打标签并推送：`git tag v0.1.0 && git push origin v0.1.0`。
-3. 等工作流跑完，在 Releases 页面下载 zip；可以直接上传 Chrome Web Store，也可以解压后「加载已解压的扩展程序」。
+3. 等工作流跑完，Releases 页面就有带 zip 的新版本，用户按上面的「安装」加载；zip 也可以直接上传 Chrome Web Store。
 
 冒烟（`npm run smoke`）需要 WSL2 + Windows 侧 Edge，不在 CI 里跑；发布前请在本地跑一次。
 
