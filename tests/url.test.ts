@@ -6,26 +6,43 @@ describe('网址分类：可打开书签', () => {
     expect(classifyUrl('https://www.xiaohongshu.com/explore')).toEqual({
       openable: true,
       displayHost: 'xiaohongshu.com',
+      hostname: 'xiaohongshu.com',
     });
-    expect(classifyUrl('http://example.com/')).toEqual({ openable: true, displayHost: 'example.com' });
+    expect(classifyUrl('http://example.com/')).toEqual({ openable: true, displayHost: 'example.com', hostname: 'example.com' });
   });
 
   it('去掉 www. 只去开头的一次，其余主机名原样保留', () => {
-    expect(classifyUrl('https://www.www.example.com/')).toEqual({ openable: true, displayHost: 'www.example.com' });
-    expect(classifyUrl('https://wwwx.example.com/')).toEqual({ openable: true, displayHost: 'wwwx.example.com' });
-    expect(classifyUrl('https://docs.example.com/')).toEqual({ openable: true, displayHost: 'docs.example.com' });
+    expect(classifyUrl('https://www.www.example.com/')).toEqual({
+      openable: true,
+      displayHost: 'www.example.com',
+      hostname: 'www.example.com',
+    });
+    expect(classifyUrl('https://wwwx.example.com/')).toEqual({
+      openable: true,
+      displayHost: 'wwwx.example.com',
+      hostname: 'wwwx.example.com',
+    });
+    expect(classifyUrl('https://docs.example.com/')).toEqual({
+      openable: true,
+      displayHost: 'docs.example.com',
+      hostname: 'docs.example.com',
+    });
+    // 主机名整串就是 www. 时原样保留，副标题不留空
+    expect(classifyUrl('https://www./')).toEqual({ openable: true, displayHost: 'www.', hostname: 'www.' });
   });
 
   it('非默认端口保留，默认端口不出现', () => {
     expect(classifyUrl('http://gitlab.internal:8080/')).toEqual({
       openable: true,
       displayHost: 'gitlab.internal:8080',
+      hostname: 'gitlab.internal',
     });
-    expect(classifyUrl('http://example.com:80/')).toEqual({ openable: true, displayHost: 'example.com' });
-    expect(classifyUrl('https://example.com:443/')).toEqual({ openable: true, displayHost: 'example.com' });
+    expect(classifyUrl('http://example.com:80/')).toEqual({ openable: true, displayHost: 'example.com', hostname: 'example.com' });
+    expect(classifyUrl('https://example.com:443/')).toEqual({ openable: true, displayHost: 'example.com', hostname: 'example.com' });
     expect(classifyUrl('https://www.example.com:8443/path')).toEqual({
       openable: true,
       displayHost: 'example.com:8443',
+      hostname: 'example.com',
     });
   });
 });
@@ -48,6 +65,19 @@ describe('网址分类：不可打开书签与原因', () => {
       reason: '带账号密码的地址',
     });
     expect(reasonOf('https://:{{PASSWORD_8qv3hgxw}}@example.com/')).toBe('带账号密码的地址');
+  });
+
+  it('非 HTTP(S) 的带账号密码地址同样是「带账号密码的地址」，且不暴露账号密码', () => {
+    expect(classifyUrl('ssh://user:{{PASSWORD_8qv3hgxw}}@host/')).toEqual({
+      openable: false,
+      displayHost: 'host',
+      reason: '带账号密码的地址',
+    });
+    expect(classifyUrl('ftp://user:{{PASSWORD_8qv3hgxw}}@files.example.com:2121/logs')).toEqual({
+      openable: false,
+      displayHost: 'files.example.com:2121',
+      reason: '带账号密码的地址',
+    });
   });
 
   it('chrome://、edge://、about: 是内部页面', () => {

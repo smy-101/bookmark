@@ -543,7 +543,7 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   await assertFixtureLoaded(cdp, sessionId, checks);
   await assertDirectBookmarks(cdp, sessionId, checks);
   await assertCardsAndFavicons(cdp, sessionId, checks, collector.events);
-  await assertAvatarContrast(cdp, sessionId, checks);
+  await assertCardContrast(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
   assertQuietPage(collector.events, checks);
 }
@@ -565,6 +565,8 @@ interface CardProbe {
   readonly tooltip: string;
   /** 只给辅助技术读的原因文字。 */
   readonly reason: string;
+  /** li 的鼠标光标：禁用卡片是 not-allowed。 */
+  readonly cursor: string;
   readonly avatar: string | null;
   readonly hue: string | null;
   readonly hasGenericIcon: boolean;
@@ -585,6 +587,7 @@ const CARD_EXPRESSION = `Array.from(document.querySelectorAll('ul[role="list"] >
     disabled: li.classList.contains('card--disabled'),
     tooltip: li.getAttribute('title') ?? '',
     reason: li.querySelector('.card__reason')?.textContent ?? '',
+    cursor: getComputedStyle(li).cursor,
     avatar: avatar ? avatar.textContent : null,
     hue: avatar?.getAttribute('data-hue') ?? null,
     hasGenericIcon: li.querySelector('.card__generic') !== null,
@@ -608,6 +611,7 @@ async function readCards(cdp: CdpClient, sessionId: string): Promise<CardProbe[]
       disabled: record?.['disabled'] === true,
       tooltip: text('tooltip'),
       reason: text('reason'),
+      cursor: text('cursor'),
       avatar: nullable('avatar'),
       hue: nullable('hue'),
       hasGenericIcon: record?.['hasGenericIcon'] === true,
@@ -686,6 +690,7 @@ async function assertCardsAndFavicons(
       problems.push(`rel=${JSON.stringify(card.rel)}`);
     }
     if (card.disabled || card.tooltip !== '' || card.reason !== '') problems.push('带上了禁用标记或原因');
+    if (card.cursor === 'not-allowed') problems.push('带上了禁用光标');
     if (card.hasGenericIcon) problems.push('用了通用图标');
     return problems.map((problem) => `${want.title}：${problem}`);
   });
@@ -717,6 +722,7 @@ async function assertCardsAndFavicons(
   if (disabledWant !== undefined && disabledCard !== undefined) {
     if (disabledCard.bodyTag !== 'DIV') disabledProblems.push(`正文标签=${disabledCard.bodyTag || '无'}`);
     if (!disabledCard.disabled) disabledProblems.push('缺 card--disabled 禁用样式');
+    if (disabledCard.cursor !== 'not-allowed') disabledProblems.push(`光标=${JSON.stringify(disabledCard.cursor)}`);
     if (disabledCard.tooltip !== disabledWant.reason) disabledProblems.push(`悬停提示=${JSON.stringify(disabledCard.tooltip)}`);
     if (disabledCard.reason !== disabledWant.reason) disabledProblems.push(`辅助原因=${JSON.stringify(disabledCard.reason)}`);
     if (!disabledCard.hasGenericIcon) disabledProblems.push('缺通用图标');
@@ -726,7 +732,7 @@ async function assertCardsAndFavicons(
     disabledProblems.push('没有找到不可打开书签卡片');
   }
   checks.add(
-    `不可打开书签「${disabledWant?.title ?? '?'}」是禁用卡片：非链接、有禁用样式、悬停原因「${disabledWant?.reason ?? '?'}」、通用图标、无图标请求`,
+    `不可打开书签「${disabledWant?.title ?? '?'}」是禁用卡片：非链接、有禁用样式与禁用光标、悬停原因「${disabledWant?.reason ?? '?'}」、通用图标、无图标请求`,
     disabledProblems.length === 0,
     disabledProblems.join(' | ') || undefined,
   );
@@ -750,53 +756,65 @@ async function assertCardsAndFavicons(
   );
 }
 
-/** 在页面里算首字母占位的最小对比度（WCAG 相对亮度对比）。 */
-const AVATAR_CONTRAST_EXPRESSION = `(() => {
-  const channels = (value) => {
-    const parts = (value.match(/[\\d.]+/g) || []).map(Number);
-    const scaled = value.startsWith('color(') ? parts.slice(0, 3).map((v) => v * 255) : parts.slice(0, 3);
-    return scaled;
+/** 在页面里算卡片文字（标题 / 域名 / 首字母占位）的最小对比度：WCAG 相对亮度对比，半透明颜色先叠到实际背景上。 */
+const CARD_CONTRAST_EXPRESSION = `(() => {
+  const parse = (value) => {
+    const parts = (value.match(/[0-9.]+/g) || []).map(Number);
+    const rgb = value.startsWith('color(') ? parts.slice(0, 3).map((v) => v * 255) : parts.slice(0, 3);
+    return [rgb[0], rgb[1], rgb[2], parts.length > 3 ? parts[3] : 1];
   };
-  const luminance = (value) => {
-    const linear = channels(value).map((channel) => {
+  const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+  const backgroundOf = (el) => {
+    const layers = [];
+    for (let node = el; node; node = node.parentElement) {
+      const color = parse(getComputedStyle(node).backgroundColor);
+      if (color[3] > 0) layers.push(color);
+      if (color[3] >= 1) break;
+    }
+    let result = [255, 255, 255];
+    for (const layer of layers.reverse()) result = over(layer, result);
+    return result;
+  };
+  const luminance = (rgb) => {
+    const linear = rgb.map((channel) => {
       const s = channel / 255;
       return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
     });
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
   };
-  const contrast = (a, b) => {
-    const l1 = luminance(a);
-    const l2 = luminance(b);
+  const contrast = (el) => {
+    const bg = backgroundOf(el);
+    const fg = over(parse(getComputedStyle(el).color), bg);
+    const l1 = luminance(fg);
+    const l2 = luminance(bg);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
-  const avatars = Array.from(document.querySelectorAll('.card__avatar'));
-  if (avatars.length === 0) return null;
-  return Math.min(...avatars.map((el) => {
-    const style = getComputedStyle(el);
-    return contrast(style.backgroundColor, style.color);
-  }));
+  const targets = Array.from(document.querySelectorAll('.card__avatar, .card__title, .card__host'));
+  if (targets.length === 0) return null;
+  const worst = targets.map(contrast).reduce((min, value) => Math.min(min, value), Infinity);
+  return worst;
 })()`;
 
-const MIN_AVATAR_CONTRAST = 4.5;
+const MIN_CARD_CONTRAST = 4.5;
 
 function assertContrast(theme: string, value: number | undefined, checks: Checks): void {
   checks.add(
-    `${theme}下首字母占位文字与底色对比度 ≥ ${MIN_AVATAR_CONTRAST}（实测 ${value?.toFixed(2) ?? '?'}）`,
-    typeof value === 'number' && value >= MIN_AVATAR_CONTRAST,
+    `${theme}下卡片文字与首字母占位对比度 ≥ ${MIN_CARD_CONTRAST}（实测 ${value?.toFixed(2) ?? '?'}）`,
+    typeof value === 'number' && value >= MIN_CARD_CONTRAST,
   );
 }
 
-/** 票 03：首字母占位在浅色与深色主题下都可读（用 Emulation.setEmulatedMedia 切系统深浅色）。 */
-async function assertAvatarContrast(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
-  console.log('\n[票 03 首字母占位深浅主题可读]');
+/** 票 03：首字母占位与禁用卡片文字在浅色与深色主题下都可读（用 Emulation.setEmulatedMedia 切系统深浅色）。 */
+async function assertCardContrast(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 03 卡片文字深浅主题可读]');
   await cdp.send('Emulation.setEmulatedMedia', {}, sessionId);
-  assertContrast('浅色主题', await evaluate<number>(cdp, sessionId, AVATAR_CONTRAST_EXPRESSION), checks);
+  assertContrast('浅色主题', await evaluate<number>(cdp, sessionId, CARD_CONTRAST_EXPRESSION), checks);
   await cdp.send(
     'Emulation.setEmulatedMedia',
     { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
     sessionId,
   );
-  assertContrast('深色主题', await evaluate<number>(cdp, sessionId, AVATAR_CONTRAST_EXPRESSION), checks);
+  assertContrast('深色主题', await evaluate<number>(cdp, sessionId, CARD_CONTRAST_EXPRESSION), checks);
   await screenshot(cdp, sessionId, 'newtab-dark.png');
   await cdp.send('Emulation.setEmulatedMedia', {}, sessionId);
   await screenshot(cdp, sessionId, 'newtab.png');

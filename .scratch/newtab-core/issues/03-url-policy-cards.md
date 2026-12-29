@@ -35,3 +35,12 @@ Spec: `.scratch/newtab-core/spec.md`（网址策略、卡片、网站图标、Te
 - **冒烟新增断言**：卡片细节（链接属性 / 禁用态 / 悬停原因 / 通用图标 / 无图标请求）、首字母占位与色相档、图标请求集合（4 个可打开书签 + 1 个探针，不请求不可打开书签）、深浅对比度、`newtab-dark.png` 截图。实时跟随（票 02）的创建用例在图标探针之后跑，不影响图标请求集合断言。
 - **`memo`**：`BookmarkCard` 只收原始类型 props（`displayName / url / displayHost / openable / reason`），快照整体重建时内容没变的卡片不重渲染。
 - **spec 原文未改**：spec「网站图标」写的是「加载失败显示首字母占位」，实际是「默认地球图标可由像素指纹识别为缺失」，行为对齐用户故事 14「没有图标或图标加载失败时显示首字母占位」，是否回写 spec 由用户定。
+
+**2026-12-29 code-review 修复（`2f6a0fd` 之后）。** 两轴审查无硬性违规，以下判断性意见已改：
+
+- `classifyUrl`：带账号密码的判断提到协议分支之前（`ssh://user:pw@host/` 以前会归成「出于安全限制」并把密码上屏，现在是「带账号密码的地址」+ 只显示主机名）；`www.` 整串时原样保留，副标题不留空；可打开书签的分类多了 `hostname`（去掉 `www.`、不带端口），`src/ui/bookmark-card.tsx` 不再用正则从 `displayHost` 反解析主机名。
+- `UrlClassification` 的 `hostname` 在可打开分支上（不可打开没有真正的主机名）；`BookmarkCard` 的 `reason` 改回 `UnopenableReason | null`；`BookmarkList` 用 `cardPropsOf` 拆原始类型 props。
+- `src/ui/hash.ts` 抽出 `fnv1a`：`hueIndex` 与 favicon 像素指纹共用。`faviconUrl(pageUrl)` 去掉没人传的 `size` 参数（固定 32）；`AVATAR_HUES`、探针地址不再导出。
+- `src/ui/favicon.ts`：`hasCachedFavicon` 按 URL 缓存结果；默认图标指纹按当前 `prefers-color-scheme` 分档缓存（主题切换后不会失配把缺失判成有图标）。
+- 禁用卡片不再整块 `opacity: 0.6`（叠在 60% 副标题上对比度约 2.5:1），改为虚线边 + 弱化标题（68%）+ `cursor: not-allowed`；冒烟断言禁用光标，并把对比度检查扩展到卡片文字（`.card__title` / `.card__host`）+ 首字母占位，半透明颜色先叠到实际背景再算（浅色 5.06 / 深色 5.16）。
+- 没改的：`edge:` 归为内部页面（冒烟用 Edge，无害）；spec 里「加载失败显示首字母占位」的措辞漂移仍留给用户定。

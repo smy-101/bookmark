@@ -49,10 +49,15 @@ h1 {
   background: color-mix(in srgb, CanvasText 8%, Canvas);
 }
 
-/* 不可打开书签：禁用样式，不可点击、不可聚焦。 */
+/* 不可打开书签：禁用样式（不可点击、不可聚焦），文字压低但不靠整体透明度，保持可读。 */
 .card--disabled {
-  opacity: 0.6;
   cursor: not-allowed;
+  border-style: dashed;
+  background: transparent;
+}
+
+.card--disabled .card__title {
+  color: color-mix(in srgb, CanvasText 68%, transparent);
 }
 
 .card__body {

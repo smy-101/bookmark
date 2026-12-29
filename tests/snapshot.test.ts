@@ -216,7 +216,11 @@ describe('书签快照：网址分类', () => {
     );
 
     expect(snapshot.bookmark('a')?.url).toBe('https://www.xiaohongshu.com/');
-    expect(snapshot.bookmark('a')?.classification).toEqual({ openable: true, displayHost: 'xiaohongshu.com' });
+    expect(snapshot.bookmark('a')?.classification).toEqual({
+      openable: true,
+      displayHost: 'xiaohongshu.com',
+      hostname: 'xiaohongshu.com',
+    });
     expect(snapshot.bookmark('b')?.classification).toEqual({
       openable: false,
       displayHost: 'chrome://bookmarks/',

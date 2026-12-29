@@ -1,20 +1,22 @@
 import { memo, useEffect, useState, type JSX } from 'react';
+import type { UnopenableReason } from '~/src/domain/url';
 import { faviconUrl } from '~/src/platform/chrome/favicon';
 import { firstLetter, hueIndex } from './avatar';
 import { hasCachedFavicon } from './favicon';
 
-interface BookmarkCardProps {
+export interface BookmarkCardProps {
   readonly displayName: string;
   readonly url: string;
   readonly displayHost: string;
+  /** 去掉 `www.` 和端口的主机名；只有可打开书签有。 */
+  readonly hostname: string;
   readonly openable: boolean;
   /** 不可打开的原因；可打开书签为 null。 */
-  readonly reason: string | null;
+  readonly reason: UnopenableReason | null;
 }
 
-/** 首字母占位：底色由主机名（去掉端口）哈希到一组柔和色，深浅主题都按 light-dark() 取色。 */
-function Avatar({ displayName, displayHost }: { readonly displayName: string; readonly displayHost: string }): JSX.Element {
-  const hostname = displayHost.replace(/:\d+$/, '');
+/** 首字母占位：底色由主机名哈希到一组柔和色，深浅主题都按 light-dark() 取色。 */
+function Avatar({ displayName, hostname }: { readonly displayName: string; readonly hostname: string }): JSX.Element {
   return (
     <span className="card__avatar" data-hue={hueIndex(hostname)} aria-hidden="true">
       {firstLetter(displayName)}
@@ -29,11 +31,11 @@ function Avatar({ displayName, displayHost }: { readonly displayName: string; re
 function Favicon({
   url,
   displayName,
-  displayHost,
+  hostname,
 }: {
   readonly url: string;
   readonly displayName: string;
-  readonly displayHost: string;
+  readonly hostname: string;
 }): JSX.Element {
   const [loaded, setLoaded] = useState<{ readonly url: string; readonly src: string } | null>(null);
   useEffect(() => {
@@ -47,7 +49,7 @@ function Favicon({
   }, [url]);
 
   if (loaded === null || loaded.url !== url) {
-    return <Avatar displayName={displayName} displayHost={displayHost} />;
+    return <Avatar displayName={displayName} hostname={hostname} />;
   }
   return (
     <img
@@ -96,13 +98,14 @@ export const BookmarkCard = memo(function BookmarkCard({
   displayName,
   url,
   displayHost,
+  hostname,
   openable,
   reason,
 }: BookmarkCardProps): JSX.Element {
   const content = (
     <>
       {openable ? (
-        <Favicon url={url} displayName={displayName} displayHost={displayHost} />
+        <Favicon url={url} displayName={displayName} hostname={hostname} />
       ) : (
         <GenericIcon />
       )}
