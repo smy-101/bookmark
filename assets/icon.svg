@@ -1,0 +1,12 @@
+<!--
+  占位图标源文件：一张书签形状的 SVG。public/icon/ 下的 16 / 32 / 48 / 128 四个 PNG 由它生成，之后由用户替换。
+  重新生成（任选其一）：
+    npx sharp-cli -i assets/icon.svg -o public/icon/16.png resize 16 16 （再依次 32 48 128）
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#2563eb" />
+  <path
+    d="M38 26h52a6 6 0 0 1 6 6v70a4 4 0 0 1-6.4 3.2L64 86l-25.6 19.2A4 4 0 0 1 32 102V32a6 6 0 0 1 6-6z"
+    fill="#fff"
+  />
+</svg>
