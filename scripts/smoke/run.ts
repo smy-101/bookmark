@@ -14,10 +14,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { CdpClient } from './cdp.ts';
 import {
   BOOKMARK_FIXTURE,
-  EXPECTED_BAR_ROWS,
+  EXPECTED_BAR_CARDS,
+  FAVICON_PROBE_PAGE_URL,
   SMOKE_CREATED_BOOKMARK,
+  SMOKE_CREATED_CARD,
   buildBookmarksFile,
   directBookmarks,
+  type ExpectedCard,
 } from './fixture.ts';
 import {
   DEFAULT_EDGE_PATH,
@@ -242,11 +245,17 @@ async function assertManifestFile(checks: Checks): Promise<ManifestSignature> {
 // 页面事件收集
 // ---------------------------------------------------------------------------
 
+interface LogErrorEntry {
+  readonly source: string;
+  readonly text: string;
+  readonly url: string;
+}
+
 interface PageEvents {
   consoleErrors: string[];
   consoleWarnings: string[];
   exceptions: string[];
-  logErrors: string[];
+  logErrors: LogErrorEntry[];
   requests: string[];
 }
 
@@ -288,8 +297,11 @@ function collectPageEvents(cdp: CdpClient, sessionId: string): { events: PageEve
         const entry = asRecord(asRecord(params)?.['entry']);
         const level = asString(entry?.['level']);
         if (level !== 'error') return;
-        const text = `[${asString(entry?.['source']) ?? '?'}] ${asString(entry?.['text']) ?? ''}`;
-        events.logErrors.push(`${text} @ ${asString(entry?.['url']) ?? ''}`);
+        events.logErrors.push({
+          source: asString(entry?.['source']) ?? '?',
+          text: asString(entry?.['text']) ?? '',
+          url: asString(entry?.['url']) ?? '',
+        });
       },
     ],
     [
@@ -457,9 +469,14 @@ async function assertFixtureLoaded(cdp: CdpClient, sessionId: string, checks: Ch
   );
 }
 
-function assertQuietPage(events: PageEvents, checks: Checks): void {  checks.add('无控制台错误', events.consoleErrors.length === 0, events.consoleErrors.join(' | '));
+function assertQuietPage(events: PageEvents, checks: Checks): void {
+  checks.add('无控制台错误', events.consoleErrors.length === 0, events.consoleErrors.join(' | '));
   checks.add('无未捕获异常', events.exceptions.length === 0, events.exceptions.join(' | '));
-  checks.add('无 CSP 违规或其他安全日志错误', events.logErrors.length === 0, events.logErrors.join(' | '));
+  checks.add(
+    '无 CSP 违规或其他安全日志错误',
+    events.logErrors.length === 0,
+    events.logErrors.map((entry) => `[${entry.source}] ${entry.text} @ ${entry.url}`).join(' | ') || undefined,
+  );
   const foreign = events.requests.filter(
     (url) => !ALLOWED_REQUEST_PREFIXES.some((prefix) => url.startsWith(prefix)),
   );
@@ -525,46 +542,264 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   await assertRuntimeManifest(cdp, sessionId, checks, fileSignature);
   await assertFixtureLoaded(cdp, sessionId, checks);
   await assertDirectBookmarks(cdp, sessionId, checks);
+  await assertCardsAndFavicons(cdp, sessionId, checks, collector.events);
+  await assertAvatarContrast(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
-  await screenshot(cdp, sessionId, 'newtab.png');
   assertQuietPage(collector.events, checks);
 }
 
 // ---------------------------------------------------------------------------
-// 票 02：直属书签列表与实时跟随
+// 票 02：直属书签卡片与实时跟随 / 票 03：网址策略、卡片与网站图标
 // ---------------------------------------------------------------------------
 
-interface RowProbe {
-  title: string;
-  host: string;
+interface CardProbe {
+  readonly title: string;
+  readonly host: string;
+  /** 卡片正文的标签：可打开是 A，不可打开是 DIV。 */
+  readonly bodyTag: string;
+  readonly href: string | null;
+  readonly target: string | null;
+  readonly rel: string | null;
+  readonly disabled: boolean;
+  /** li 上的 title 属性（悬停提示）。 */
+  readonly tooltip: string;
+  /** 只给辅助技术读的原因文字。 */
+  readonly reason: string;
+  readonly avatar: string | null;
+  readonly hue: string | null;
+  readonly hasGenericIcon: boolean;
+  readonly imgSrc: string | null;
 }
 
-const ROWS_EXPRESSION = `Array.from(document.querySelectorAll('ul[role="list"] > li')).map((li) => ({
-  title: li.querySelector('.row__title')?.textContent ?? '',
-  host: li.querySelector('.row__host')?.textContent ?? '',
-}))`;
+const CARD_EXPRESSION = `Array.from(document.querySelectorAll('ul[role="list"] > li')).map((li) => {
+  const link = li.querySelector('a.card__body');
+  const img = li.querySelector('img.card__favicon');
+  const avatar = li.querySelector('.card__avatar');
+  return {
+    title: li.querySelector('.card__title')?.textContent ?? '',
+    host: li.querySelector('.card__host')?.textContent ?? '',
+    bodyTag: li.querySelector('.card__body')?.tagName ?? '',
+    href: link?.getAttribute('href') ?? null,
+    target: link?.getAttribute('target') ?? null,
+    rel: link?.getAttribute('rel') ?? null,
+    disabled: li.classList.contains('card--disabled'),
+    tooltip: li.getAttribute('title') ?? '',
+    reason: li.querySelector('.card__reason')?.textContent ?? '',
+    avatar: avatar ? avatar.textContent : null,
+    hue: avatar?.getAttribute('data-hue') ?? null,
+    hasGenericIcon: li.querySelector('.card__generic') !== null,
+    imgSrc: img?.getAttribute('src') ?? null,
+  };
+})`;
 
-const sameRows = (actual: RowProbe[] | undefined, expected: ReadonlyArray<readonly [string, string]>): boolean =>
-  actual !== undefined &&
-  actual.length === expected.length &&
-  actual.every((row, i) => {
-    const pair = expected[i];
-    return pair !== undefined && row.title === pair[0] && row.host === pair[1];
+async function readCards(cdp: CdpClient, sessionId: string): Promise<CardProbe[]> {
+  const rows = await evaluate<unknown>(cdp, sessionId, CARD_EXPRESSION);
+  return asArray(rows).map((row) => {
+    const record = asRecord(row);
+    const text = (key: string): string => asString(record?.[key]) ?? '';
+    const nullable = (key: string): string | null => asString(record?.[key]) ?? null;
+    return {
+      title: text('title'),
+      host: text('host'),
+      bodyTag: text('bodyTag'),
+      href: nullable('href'),
+      target: nullable('target'),
+      rel: nullable('rel'),
+      disabled: record?.['disabled'] === true,
+      tooltip: text('tooltip'),
+      reason: text('reason'),
+      avatar: nullable('avatar'),
+      hue: nullable('hue'),
+      hasGenericIcon: record?.['hasGenericIcon'] === true,
+      imgSrc: nullable('imgSrc'),
+    };
   });
+}
 
-const CREATED_ROW: readonly [string, string] = [SMOKE_CREATED_BOOKMARK.title, SMOKE_CREATED_BOOKMARK.host];
+/** 票 02 的断言口径：条数、顺序、标题与域名。 */
+const sameRows = (actual: readonly CardProbe[], expected: readonly ExpectedCard[]): boolean =>
+  actual.length === expected.length &&
+  actual.every((card, i) => {
+    const pair = expected[i];
+    return pair !== undefined && card.title === pair.title && card.host === pair.host;
+  });
 
 async function assertDirectBookmarks(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
-  console.log('\n[票 02 直属书签列表]');
-  const rows = asArray(await evaluate<unknown>(cdp, sessionId, ROWS_EXPRESSION)).map((row) => {
-    const record = asRecord(row);
-    return { title: asString(record?.['title']) ?? '', host: asString(record?.['host']) ?? '' };
+  console.log('\n[票 02 直属书签卡片]');
+  const cards = await readCards(cdp, sessionId);
+  checks.add(
+    `卡片数等于书签栏直属书签数（${EXPECTED_BAR_CARDS.length}），顺序与 Chrome 一致，标题与域名正确`,
+    sameRows(cards, EXPECTED_BAR_CARDS),
+    JSON.stringify(cards.map(({ title, host }) => [title, host])),
+  );
+}
+
+/** 图标缺失的回退到位后返回 true：可打开卡片都是首字母占位、不可打开卡片都是通用图标且没请求图标。 */
+const cardsSettled = (cards: readonly CardProbe[] | undefined, expected: readonly ExpectedCard[]): boolean =>
+  cards !== undefined &&
+  sameRows(cards, expected) &&
+  cards.every((card, i) => {
+    const want = expected[i];
+    if (want === undefined) return false;
+    if (!want.openable) return card.imgSrc === null && card.hasGenericIcon;
+    return card.imgSrc === null && card.avatar === (want.placeholder ?? null);
+  });
+
+const relWords = (rel: string | null): string[] =>
+  (rel ?? '')
+    .split(/\s+/)
+    .filter((word) => word !== '')
+    .sort();
+
+const EXPECTED_REL_WORDS = ['noopener', 'noreferrer'];
+
+async function assertCardsAndFavicons(
+  cdp: CdpClient,
+  sessionId: string,
+  checks: Checks,
+  events: PageEvents,
+): Promise<void> {
+  console.log('\n[票 03 卡片与网站图标]');
+  const settled = await waitForExpression<CardProbe[]>(
+    cdp,
+    sessionId,
+    CARD_EXPRESSION,
+    (cards) => cardsSettled(cards, EXPECTED_BAR_CARDS),
+    3_000,
+  );
+  checks.add(
+    '图标缓存缺失时可打开卡片换成首字母占位（无破图、无残留 img）',
+    settled.ok,
+    JSON.stringify(settled.value?.map((card) => [card.title, card.avatar, card.imgSrc])),
+  );
+  const cards = settled.value ?? (await readCards(cdp, sessionId));
+
+  const openableProblems = EXPECTED_BAR_CARDS.flatMap((want, index) => {
+    if (!want.openable) return [];
+    const card = cards[index];
+    if (card === undefined) return [`${want.title}：缺这张卡片`];
+    const problems: string[] = [];
+    if (card.bodyTag !== 'A') problems.push(`正文不是 <a>（${card.bodyTag || '无'}）`);
+    if (card.href !== want.url) problems.push(`href=${JSON.stringify(card.href)}`);
+    if (card.target !== '_blank') problems.push(`target=${JSON.stringify(card.target)}`);
+    if (JSON.stringify(relWords(card.rel)) !== JSON.stringify(EXPECTED_REL_WORDS)) {
+      problems.push(`rel=${JSON.stringify(card.rel)}`);
+    }
+    if (card.disabled || card.tooltip !== '' || card.reason !== '') problems.push('带上了禁用标记或原因');
+    if (card.hasGenericIcon) problems.push('用了通用图标');
+    return problems.map((problem) => `${want.title}：${problem}`);
   });
   checks.add(
-    `列表条数等于书签栏直属书签数（${EXPECTED_BAR_ROWS.length}），顺序与 Chrome 一致，域名正确`,
-    sameRows(rows, EXPECTED_BAR_ROWS),
-    JSON.stringify(rows),
+    '可打开书签是原生链接 <a>：target="_blank"、rel="noopener noreferrer"、href 是书签地址，无禁用标记',
+    openableProblems.length === 0,
+    openableProblems.join(' | ') || undefined,
   );
+
+  const placeholderProblems = EXPECTED_BAR_CARDS.flatMap((want, index) => {
+    if (!want.openable) return [];
+    const card = cards[index];
+    if (card === undefined) return [`${want.title}：缺这张卡片`];
+    const problems: string[] = [];
+    if (card.avatar !== want.placeholder) problems.push(`占位文字=${JSON.stringify(card.avatar)}`);
+    if (card.hue === null || !/^[0-7]$/.test(card.hue)) problems.push(`色相档=${JSON.stringify(card.hue)}`);
+    return problems.map((problem) => `${want.title}：${problem}`);
+  });
+  checks.add(
+    '首字母占位：首字母正确且色相档落在 0..7',
+    placeholderProblems.length === 0,
+    placeholderProblems.join(' | ') || undefined,
+  );
+
+  const disabledIndex = EXPECTED_BAR_CARDS.findIndex((card) => !card.openable);
+  const disabledWant = EXPECTED_BAR_CARDS[disabledIndex];
+  const disabledCard = cards[disabledIndex];
+  const disabledProblems: string[] = [];
+  if (disabledWant !== undefined && disabledCard !== undefined) {
+    if (disabledCard.bodyTag !== 'DIV') disabledProblems.push(`正文标签=${disabledCard.bodyTag || '无'}`);
+    if (!disabledCard.disabled) disabledProblems.push('缺 card--disabled 禁用样式');
+    if (disabledCard.tooltip !== disabledWant.reason) disabledProblems.push(`悬停提示=${JSON.stringify(disabledCard.tooltip)}`);
+    if (disabledCard.reason !== disabledWant.reason) disabledProblems.push(`辅助原因=${JSON.stringify(disabledCard.reason)}`);
+    if (!disabledCard.hasGenericIcon) disabledProblems.push('缺通用图标');
+    if (disabledCard.imgSrc !== null) disabledProblems.push(`请求了图标：${disabledCard.imgSrc}`);
+    if (disabledCard.href !== null || disabledCard.target !== null) disabledProblems.push('带上了链接属性');
+  } else {
+    disabledProblems.push('没有找到不可打开书签卡片');
+  }
+  checks.add(
+    `不可打开书签「${disabledWant?.title ?? '?'}」是禁用卡片：非链接、有禁用样式、悬停原因「${disabledWant?.reason ?? '?'}」、通用图标、无图标请求`,
+    disabledProblems.length === 0,
+    disabledProblems.join(' | ') || undefined,
+  );
+
+  const faviconRequests = events.requests.filter((url) => url.includes('/_favicon/'));
+  const foreignFavicon = faviconRequests.filter((url) => !url.startsWith('chrome-extension://'));
+  const requestedPages = faviconRequests.map((url) => new URL(url).searchParams.get('pageUrl'));
+  const probeRequests = requestedPages.filter((pageUrl) => pageUrl === FAVICON_PROBE_PAGE_URL);
+  const requestedBookmarks = new Set(
+    requestedPages.filter((pageUrl): pageUrl is string => pageUrl !== null && pageUrl !== FAVICON_PROBE_PAGE_URL),
+  );
+  const openableUrls = new Set(EXPECTED_BAR_CARDS.filter((card) => card.openable).map((card) => card.url));
+  checks.add(
+    `图标请求只针对可打开书签（${requestedBookmarks.size}/${openableUrls.size} 个可打开书签，外加 1 个默认图标探针，不请求不可打开书签）`,
+    faviconRequests.length > 0 &&
+      foreignFavicon.length === 0 &&
+      requestedBookmarks.size === openableUrls.size &&
+      [...requestedBookmarks].every((pageUrl) => openableUrls.has(pageUrl)) &&
+      probeRequests.length === 1,
+    JSON.stringify(requestedPages),
+  );
+}
+
+/** 在页面里算首字母占位的最小对比度（WCAG 相对亮度对比）。 */
+const AVATAR_CONTRAST_EXPRESSION = `(() => {
+  const channels = (value) => {
+    const parts = (value.match(/[\\d.]+/g) || []).map(Number);
+    const scaled = value.startsWith('color(') ? parts.slice(0, 3).map((v) => v * 255) : parts.slice(0, 3);
+    return scaled;
+  };
+  const luminance = (value) => {
+    const linear = channels(value).map((channel) => {
+      const s = channel / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  };
+  const contrast = (a, b) => {
+    const l1 = luminance(a);
+    const l2 = luminance(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const avatars = Array.from(document.querySelectorAll('.card__avatar'));
+  if (avatars.length === 0) return null;
+  return Math.min(...avatars.map((el) => {
+    const style = getComputedStyle(el);
+    return contrast(style.backgroundColor, style.color);
+  }));
+})()`;
+
+const MIN_AVATAR_CONTRAST = 4.5;
+
+function assertContrast(theme: string, value: number | undefined, checks: Checks): void {
+  checks.add(
+    `${theme}下首字母占位文字与底色对比度 ≥ ${MIN_AVATAR_CONTRAST}（实测 ${value?.toFixed(2) ?? '?'}）`,
+    typeof value === 'number' && value >= MIN_AVATAR_CONTRAST,
+  );
+}
+
+/** 票 03：首字母占位在浅色与深色主题下都可读（用 Emulation.setEmulatedMedia 切系统深浅色）。 */
+async function assertAvatarContrast(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 03 首字母占位深浅主题可读]');
+  await cdp.send('Emulation.setEmulatedMedia', {}, sessionId);
+  assertContrast('浅色主题', await evaluate<number>(cdp, sessionId, AVATAR_CONTRAST_EXPRESSION), checks);
+  await cdp.send(
+    'Emulation.setEmulatedMedia',
+    { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
+    sessionId,
+  );
+  assertContrast('深色主题', await evaluate<number>(cdp, sessionId, AVATAR_CONTRAST_EXPRESSION), checks);
+  await screenshot(cdp, sessionId, 'newtab-dark.png');
+  await cdp.send('Emulation.setEmulatedMedia', {}, sessionId);
+  await screenshot(cdp, sessionId, 'newtab.png');
 }
 
 /** 在页面上下文里用 chrome.bookmarks 增删一条书签（测试代码，不是扩展代码），断言页面 1 秒内跟随。 */
@@ -579,22 +814,22 @@ async function assertLiveFollow(cdp: CdpClient, sessionId: string, checks: Check
   const createdId = await evaluate<string>(cdp, sessionId, CREATE_EXPRESSION);
   checks.add('通过 CDP 在页面上下文新建了一条书签', typeof createdId === 'string' && createdId !== '', String(createdId));
 
-  const withCreated: ReadonlyArray<readonly [string, string]> = [...EXPECTED_BAR_ROWS, CREATED_ROW];
-  const afterCreate = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, withCreated), 1_000);
+  const withCreated: readonly ExpectedCard[] = [...EXPECTED_BAR_CARDS, SMOKE_CREATED_CARD];
+  const afterCreate = await waitForExpression<CardProbe[]>(cdp, sessionId, CARD_EXPRESSION, (cards) => sameRows(cards, withCreated), 1_000);
   checks.add(
     `新建后页面在 1 秒内跟随（实测 ${afterCreate.elapsedMs} ms）`,
     afterCreate.ok,
-    JSON.stringify(afterCreate.value),
+    JSON.stringify(afterCreate.value?.map((card) => [card.title, card.host])),
   );
   await screenshot(cdp, sessionId, 'newtab-after-create.png');
 
   const removeExpression = `chrome.bookmarks.remove(${JSON.stringify(createdId ?? '')})`;
   await evaluate<unknown>(cdp, sessionId, removeExpression).catch(() => undefined);
-  const afterRemove = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, EXPECTED_BAR_ROWS), 1_000);
+  const afterRemove = await waitForExpression<CardProbe[]>(cdp, sessionId, CARD_EXPRESSION, (cards) => sameRows(cards, EXPECTED_BAR_CARDS), 1_000);
   checks.add(
     `删除后页面在 1 秒内跟随（实测 ${afterRemove.elapsedMs} ms）`,
     afterRemove.ok,
-    JSON.stringify(afterRemove.value),
+    JSON.stringify(afterRemove.value?.map((card) => [card.title, card.host])),
   );
 }
 

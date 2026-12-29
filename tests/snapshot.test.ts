@@ -199,6 +199,38 @@ describe('书签快照：查询', () => {
   });
 });
 
+describe('书签快照：网址分类', () => {
+  it('构建快照时给每条书签算好网址分类，结果存在快照上', () => {
+    const snapshot = buildBookmarkSnapshot(
+      withRoots({
+        id: '1',
+        title: '书签栏',
+        children: [
+          { id: 'a', title: '小红书', url: 'https://www.xiaohongshu.com/' },
+          { id: 'b', title: '书签管理器', url: 'chrome://bookmarks/' },
+          { id: 'c', title: '带密码', url: 'https://user:{{PASSWORD_8qv3hgxw}}@example.com/' },
+          { id: 'd', title: '坏地址', url: 'not a url' },
+        ],
+      }),
+      1,
+    );
+
+    expect(snapshot.bookmark('a')?.url).toBe('https://www.xiaohongshu.com/');
+    expect(snapshot.bookmark('a')?.classification).toEqual({ openable: true, displayHost: 'xiaohongshu.com' });
+    expect(snapshot.bookmark('b')?.classification).toEqual({
+      openable: false,
+      displayHost: 'chrome://bookmarks/',
+      reason: '内部页面暂不支持打开',
+    });
+    expect(snapshot.bookmark('c')?.classification).toEqual({
+      openable: false,
+      displayHost: 'example.com',
+      reason: '带账号密码的地址',
+    });
+    expect(snapshot.bookmark('d')?.classification).toEqual({ openable: false, displayHost: 'not a url', reason: '地址无效' });
+  });
+});
+
 describe('书签快照：不可变', () => {
   const barChildren: RawBookmarkNode[] = [
     { id: 'a', title: 'A', url: 'https://a.example/' },

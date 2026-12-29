@@ -31,14 +31,17 @@ export const BOOKMARK_FIXTURE: FixtureRoots = {
       { type: 'url', title: '小红书', url: 'https://www.xiaohongshu.com/' },
       { type: 'url', title: '哔哩哔哩', url: 'https://www.bilibili.com/' },
       { type: 'url', title: '腾讯云 API 文档', url: 'https://cloud.tencent.com/document/product' },
+      // 无标题书签：卡片标题显示「无标题」，副标题显示域名
+      { type: 'url', title: '', url: 'https://example.com/' },
+      // 不可打开：内部页面（另一类不可打开书签在子文件夹里）
+      { type: 'url', title: '书签管理器', url: 'chrome://bookmarks/' },
       {
         type: 'folder',
         title: '工作',
         children: [
           { type: 'url', title: '内网 GitLab', url: 'http://gitlab.internal:8080/' },
           { type: 'url', title: 'Jenkins', url: 'http://192.168.1.10:8080/job/build' },
-          // 不可打开：内部页面、本地文件
-          { type: 'url', title: '书签管理器', url: 'chrome://bookmarks/' },
+          // 不可打开：本地文件
           { type: 'url', title: '本地说明', url: 'file:///D:/notes/readme.html' },
         ],
       },
@@ -80,13 +83,57 @@ export function directBookmarks(folder: FixtureFolder): ReadonlyArray<{ title: s
 }
 
 /**
- * 票 02 冒烟的期望值：书签栏的直属书签在列表里的 [标题, 显示域名]，顺序即 Chrome 顺序。
- * 域名是独立写死的字面量，不从被测代码算出来。
+ * 票 02 / 03 冒烟的期望值：书签栏的直属书签卡片，顺序即 Chrome 顺序。
+ * 标题、域名、原因、首字母占位都是独立写死的字面量，不从被测代码算出来。
  */
-export const EXPECTED_BAR_ROWS: ReadonlyArray<readonly [string, string]> = [
-  ['小红书', 'xiaohongshu.com'],
-  ['哔哩哔哩', 'bilibili.com'],
-  ['腾讯云 API 文档', 'cloud.tencent.com'],
+export interface ExpectedCard {
+  readonly title: string;
+  readonly host: string;
+  readonly openable: boolean;
+  /** 书签原始地址：可打开时是 `<a href>`，不可打开时只是原始地址。 */
+  readonly url: string;
+  /** 不可打开的原因（仅不可打开书签有）。 */
+  readonly reason?: string;
+  /** 图标缺失时的首字母占位（仅可打开书签有）。 */
+  readonly placeholder?: string;
+}
+
+export const EXPECTED_BAR_CARDS: readonly ExpectedCard[] = [
+  {
+    title: '小红书',
+    host: 'xiaohongshu.com',
+    openable: true,
+    url: 'https://www.xiaohongshu.com/',
+    placeholder: '小',
+  },
+  {
+    title: '哔哩哔哩',
+    host: 'bilibili.com',
+    openable: true,
+    url: 'https://www.bilibili.com/',
+    placeholder: '哔',
+  },
+  {
+    title: '腾讯云 API 文档',
+    host: 'cloud.tencent.com',
+    openable: true,
+    url: 'https://cloud.tencent.com/document/product',
+    placeholder: '腾',
+  },
+  {
+    title: '无标题',
+    host: 'example.com',
+    openable: true,
+    url: 'https://example.com/',
+    placeholder: '无',
+  },
+  {
+    title: '书签管理器',
+    host: 'chrome://bookmarks/',
+    openable: false,
+    url: 'chrome://bookmarks/',
+    reason: '内部页面暂不支持打开',
+  },
 ];
 
 /** 票 02 冒烟的实时跟随用例：在页面上下文用 chrome.bookmarks.create 新建这条书签、再 remove。 */
@@ -95,6 +142,20 @@ export const SMOKE_CREATED_BOOKMARK = {
   url: 'https://smoke.example/',
   host: 'smoke.example',
 } as const;
+
+export const SMOKE_CREATED_CARD: ExpectedCard = {
+  title: SMOKE_CREATED_BOOKMARK.title,
+  host: SMOKE_CREATED_BOOKMARK.host,
+  openable: true,
+  url: SMOKE_CREATED_BOOKMARK.url,
+  placeholder: '冒',
+};
+
+/**
+ * 扩展判断「本机图标缓存里没有这条书签的图标」时，会请求这个必然没有图标的地址、取 Chrome 默认图标的
+ * 像素指纹来比对；冒烟用这个字面量识别那一次探测请求（同时要求它只出现一次）。
+ */
+export const FAVICON_PROBE_PAGE_URL = 'https://bookmark-newtab.invalid/';
 
 // ---------------------------------------------------------------------------
 // 转成 Chrome `Bookmarks` 文件格式（components/bookmarks/browser/bookmark_codec.cc）。

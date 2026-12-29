@@ -1,4 +1,5 @@
 import type { RawBookmarkNode } from './raw-tree';
+import { classifyUrl, type UrlClassification } from './url';
 
 /** 文件夹类型：三个根文件夹各一种，其余是普通文件夹。 */
 export type FolderType = 'bookmark-bar' | 'other' | 'synced' | 'normal';
@@ -58,6 +59,8 @@ export interface SnapshotBookmark {
   readonly displayName: string;
   readonly untitled: boolean;
   readonly url: string;
+  /** 网址分类结果：构建快照时算一次，界面与搜索都读它，不再解析地址。 */
+  readonly classification: UrlClassification;
   /** 在父文件夹里的位置，即 Chrome 里的顺序。 */
   readonly index: number;
 }
@@ -106,13 +109,15 @@ function collect(tree: readonly RawBookmarkNode[]): Collected {
       } else {
         bookmarkIds.push(child.id);
         descendantCount += 1;
+        const url = child.url ?? '';
         const bookmark: SnapshotBookmark = Object.freeze({
           id: child.id,
           parentId: node.id,
           title: child.title,
           displayName: displayNameOf(child.title),
           untitled: child.title.trim() === '',
-          url: child.url ?? '',
+          url,
+          classification: classifyUrl(url),
           index: childIndex,
         });
         bookmarks.set(child.id, bookmark);
