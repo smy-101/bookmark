@@ -108,6 +108,7 @@ Status: ready-for-agent
 - Manifest V3：名称「书签新标签页」，版本 0.1.0，中文描述；`chrome_url_overrides.newtab`；权限恰好是 `bookmarks`、`favicon`、`storage`；没有 background、content_scripts、host_permissions、web_accessible_resources；图标 16 / 32 / 48 / 128（占位 SVG 生成）；不设最低 Chrome 版本。
 - 扩展页 CSP：`script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'`。拼音库因此必须打包进扩展，不能从网络加载。
 - 构建产物只有一个新标签页入口；首帧主题脚本是扩展包内的外部脚本（CSP 禁止内联脚本）。
+- **自动检查与打包**：GitHub Actions（`.github/workflows/package.yml`）在推送 `main`、向 `main` 提 PR 或手动触发时跑 `lint` / `typecheck` / `test` 并 `wxt zip`，zip 作为构建产物上传；推送与 `package.json` 版本一致的 `v<版本号>` 标签时另建 GitHub Release 附上 zip。zip 根目录即 `manifest.json`，可直接上传商店。
 
 ### 只读边界
 
@@ -200,7 +201,7 @@ chrome.bookmarks（只读适配器）
 - **Seam 1（Vitest，node 环境）覆盖**：书签快照、同步协调器（假适配器 + 假计时器：事件风暴只提交一次、导入期不作废、过期读取被丢弃、失败后 retry）、网址策略、搜索引擎（基础层 + 排序 + 多词 + 100 条上限）、拼音匹配（用真 `pinyin-pro`，覆盖全拼 / 首字母 / 混输 / 多音字默认读音 / 纯英文标题不进拼音层）、当前文件夹解析与回退、偏好存储（假 `chrome.storage` + 假 `localStorage`：默认值、跨标签页同步、超时）。
 - **Seam 2（`npm run smoke`）**：用一个 Node 脚本，在 Windows 临时目录建专用 profile 并预置一份固定书签（中文标题、多级文件夹、带端口地址、不可打开书签），headless 启动 Edge（路径固定为 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`），`--load-extension` 指向 WSL 侧构建产物的 UNC 路径（镜像网络模式下 WSL 与 Windows 共享 localhost，CDP 端口可直连），打开新标签页后通过 CDP 断言并截图。每张票追加自己的断言。基础断言：manifest 权限恰好三项、CSP 含 `connect-src 'none'`、没有 background / content_scripts；页面无控制台错误、无 CSP 违规、无网络请求。
 - **Seam 2 手段**：`Runtime.evaluate` 查 DOM，`Input.dispatchKeyEvent` 按键，`Input.imeSetComposition` 模拟输入法组合验证输入法保护，`Emulation.setEmulatedMedia` 切深浅色，`Page.captureScreenshot` 截图到 `.scratch/smoke/`（已 gitignore）供人查看。脚本只结束自己启动的进程（按专用 user-data-dir 匹配），结束前清理临时 profile。
-- **不做的事**：不写 jsdom 组件测试；不做性能基准；不做 CI。用户每个里程碑在 Chrome 里手动「加载已解压的扩展程序」看一次真实效果（路径 `\\wsl.localhost\archlinux\home\shimy\workspace\bookmark\.output\chrome-mv3`；Windows 上的 Chrome 159 品牌版忽略 `--load-extension`，所以自动冒烟只能用 Edge）。
+- **不做的事**：不写 jsdom 组件测试；不做性能基准；冒烟需要 WSL2 + Windows 侧 Edge，不进 CI（CI 只跑 lint / typecheck / test 并打包）。用户每个里程碑在 Chrome 里手动「加载已解压的扩展程序」看一次真实效果（路径 `\\wsl.localhost\archlinux\home\shimy\workspace\bookmark\.output\chrome-mv3`；Windows 上的 Chrome 159 品牌版忽略 `--load-extension`，所以自动冒烟只能用 Edge）。
 - **先例**：本仓库是绿地，没有既有测试；中文标题夹具的思路来自参考实现的搜索语料（小红书、腾讯云 API 文档、B站、哔哩哔哩 等）。
 
 ## Out of Scope
@@ -211,7 +212,7 @@ chrome.bookmarks（只读适配器）
 - 导航：首页固定到指定文件夹、分组折叠状态记忆、Alt+点击一次折叠全部分组、在书签管理器中打开。
 - 网址：白名单内部页直开、「复制地址」按钮。
 - 外观：浅色背景色预设、深色图标底板、自定义壁纸。
-- 工程：性能基准、CI、Windows 签核、商店素材与上架流程、Edge / Firefox 兼容、多语言。
+- 工程：性能基准、Windows 签核、商店素材与上架流程、Edge / Firefox 兼容、多语言。
 - 任何写书签、联网、后台脚本、内容脚本的行为（ADR-0001、ADR-0002）。
 
 ## Further Notes

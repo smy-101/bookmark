@@ -11,7 +11,8 @@
     "typecheck": "wxt prepare && tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
-    "smoke": "npm run build && node scripts/smoke/run.ts"
+    "smoke": "npm run build && node scripts/smoke/run.ts",
+    "zip": "wxt zip"
   },
   "dependencies": {
     "pinyin-pro": "^3.29.5",

@@ -30,6 +30,7 @@ npm install
 | `npm run lint` | ESLint（含只读守卫），零警告 |
 | `npm test` | Vitest 单测（Seam 1：Chrome 边界），测试在 `tests/` |
 | `npm run smoke` | 先构建，再用 Edge headless 加载真实扩展并跑冒烟断言（Seam 2：扩展边界），截图写到 `.scratch/smoke/` |
+| `npm run zip` | 生产构建并打成 `.output/bookmark-newtab-<版本>-chrome.zip`，zip 根目录即 `manifest.json`，可直接上传 Chrome Web Store |
 
 ## 在 Chrome 里手动加载
 
@@ -52,6 +53,24 @@ npm install
 
 - **Seam 1（`npm test`）**：Vitest 在 node 环境测试 `src/domain`、`src/search`、`src/sync`、`src/preferences` 等纯逻辑（书签快照、同步协调器、网址策略、搜索引擎与拼音匹配、当前文件夹解析与回退、偏好存储），以及 ESLint 只读守卫本身。
 - **Seam 2（`npm run smoke`）**：`scripts/smoke/run.ts` 在 Windows 临时目录建专用 profile 并预置固定书签夹具，用 Edge headless + Node 自带 WebSocket 直连 CDP，加载 `.output/chrome-mv3` 驱动真实新标签页，断言 manifest 权限 / CSP / 无后台脚本、DOM 与交互、快捷键、无控制台错误、无 CSP 违规、无网络请求，并截图到 `.scratch/smoke/`。需要 WSL2 + Windows 侧 Edge，可用环境变量 `EDGE_PATH` 覆盖 Edge 路径。脚本只按专用 `user-data-dir` 结束自己启动的浏览器进程并清理临时 profile，绝不碰用户自己的 Chrome / Edge。
+
+## GitHub Actions 自动打包
+
+工作流在 [`.github/workflows/package.yml`](.github/workflows/package.yml)，不需要任何 Secret：
+
+| 触发 | 做什么 | 产物在哪 |
+|---|---|---|
+| 推送到 `main`、向 `main` 提 PR | `lint` → `typecheck` → `test` → `wxt zip` | 本次运行的构建产物（Actions 页面对应 run 的 Artifacts，保留 14 天） |
+| 推送 `v<版本号>` 标签（须与 `package.json` 的 `version` 一致，否则失败） | 同上，并创建 GitHub Release | Release 页面的附件 `bookmark-newtab-<版本>-chrome.zip`，说明文字自动生成 |
+| 在 Actions 页面手动触发 | 同上 | 构建产物 |
+
+发一个版本的步骤：
+
+1. 把 `package.json` 的 `version` 改成新版本并合并到 `main`。
+2. 打标签并推送：`git tag v0.1.0 && git push origin v0.1.0`。
+3. 等工作流跑完，在 Releases 页面下载 zip；可以直接上传 Chrome Web Store，也可以解压后「加载已解压的扩展程序」。
+
+冒烟（`npm run smoke`）需要 WSL2 + Windows 侧 Edge，不在 CI 里跑；发布前请在本地跑一次。
 
 ## 只读与隐私
 

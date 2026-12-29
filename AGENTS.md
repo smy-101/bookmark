@@ -19,6 +19,7 @@
 | `npm run lint` | ESLint（含只读守卫），零警告 |
 | `npm test` | Vitest 单测（Seam 1：Chrome 边界），测试在 `tests/` |
 | `npm run smoke` | 先 `build`，再跑 Edge headless 冒烟（Seam 2：扩展边界），脚本在 `scripts/smoke/`，截图到 `.scratch/smoke/`；需要 WSL2 + Windows 侧 Edge，`EDGE_PATH` 可覆盖 Edge 路径 |
+| `npm run zip` | 生产构建并打成 `.output/bookmark-newtab-<版本>-chrome.zip`（zip 根目录即 `manifest.json`，可直接上传商店）；GitHub Actions 在推送 `main` / PR 时自动执行并上传产物，推送 `v<版本>` 标签时另建 Release（`.github/workflows/package.yml`） |
 
 ## 编码标准
 
