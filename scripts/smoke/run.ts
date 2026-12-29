@@ -15,12 +15,24 @@ import { CdpClient } from './cdp.ts';
 import {
   BOOKMARK_FIXTURE,
   EXPECTED_BAR_CARDS,
+  EXPECTED_BAR_GROUPS,
+  EXPECTED_BAR_VIEW_CARDS,
+  EXPECTED_EMPTY_FOLDER_TEXT,
+  EXPECTED_FOLDER_DELETED_TOAST,
+  EXPECTED_FRONTEND_GROUPS,
+  EXPECTED_FRONTEND_SIDEBAR_ROWS,
+  EXPECTED_LAST_FOLDER_KEY,
+  EXPECTED_OTHER_GROUPS,
+  EXPECTED_SIDEBAR_ROOTS,
+  EXPECTED_TOOLS_GROUPS,
+  EXPECTED_TOOLS_SIDEBAR_ROWS,
   FAVICON_PROBE_PAGE_URL,
   SMOKE_CREATED_BOOKMARK,
   SMOKE_CREATED_CARD,
   buildBookmarksFile,
   directBookmarks,
   type ExpectedCard,
+  type ExpectedGroup,
 } from './fixture.ts';
 import {
   DEFAULT_EDGE_PATH,
@@ -545,6 +557,7 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   await assertCardsAndFavicons(cdp, sessionId, checks, collector.events);
   await assertCardContrast(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
+  await assertSidebarNavigation(cdp, sessionId, checks);
   assertQuietPage(collector.events, checks);
 }
 
@@ -573,7 +586,7 @@ interface CardProbe {
   readonly imgSrc: string | null;
 }
 
-const CARD_EXPRESSION = `Array.from(document.querySelectorAll('ul[role="list"] > li')).map((li) => {
+const CARD_EXPRESSION = `Array.from(document.querySelectorAll('.group[data-kind="direct"] ul[role="list"] > li')).map((li) => {
   const link = li.querySelector('a.card__body');
   const img = li.querySelector('img.card__favicon');
   const avatar = li.querySelector('.card__avatar');
@@ -744,7 +757,7 @@ async function assertCardsAndFavicons(
   const requestedBookmarks = new Set(
     requestedPages.filter((pageUrl): pageUrl is string => pageUrl !== null && pageUrl !== FAVICON_PROBE_PAGE_URL),
   );
-  const openableUrls = new Set(EXPECTED_BAR_CARDS.filter((card) => card.openable).map((card) => card.url));
+  const openableUrls = new Set(EXPECTED_BAR_VIEW_CARDS.filter((card) => card.openable).map((card) => card.url));
   checks.add(
     `图标请求只针对可打开书签（${requestedBookmarks.size}/${openableUrls.size} 个可打开书签，外加 1 个默认图标探针，不请求不可打开书签）`,
     faviconRequests.length > 0 &&
@@ -848,6 +861,713 @@ async function assertLiveFollow(cdp: CdpClient, sessionId: string, checks: Check
     `删除后页面在 1 秒内跟随（实测 ${afterRemove.elapsedMs} ms）`,
     afterRemove.ok,
     JSON.stringify(afterRemove.value?.map((card) => [card.title, card.host])),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 票 04：侧栏文件夹树、导航与分组
+// ---------------------------------------------------------------------------
+
+interface SidebarRowProbe {
+  readonly id: string;
+  readonly name: string;
+  readonly level: number;
+  readonly current: boolean;
+  readonly expanded: string | null;
+  readonly hasToggle: boolean;
+  readonly inTreeView: boolean;
+}
+
+interface SidebarProbe {
+  readonly hasTree: boolean;
+  readonly rows: readonly SidebarRowProbe[];
+}
+
+interface ChipProbe {
+  readonly name: string;
+  readonly count: number;
+  readonly label: string;
+}
+
+interface GroupProbe {
+  readonly name: string;
+  readonly kind: string;
+  readonly folderId: string;
+  readonly count: number;
+  readonly chips: readonly ChipProbe[];
+  readonly cardTitles: readonly string[];
+}
+
+interface BreadcrumbProbe {
+  readonly items: readonly string[];
+  readonly links: readonly string[];
+  readonly current: string | null;
+}
+
+interface SidebarLayout {
+  readonly inert: boolean;
+  readonly display: string;
+  readonly sidebarWidth: number;
+  readonly mainWidth: number;
+}
+
+interface ToastProbe {
+  readonly text: string;
+  readonly role: string;
+}
+
+const SIDEBAR_EXPRESSION = `(() => {
+  const tree = document.querySelector('[role="tree"]');
+  const treeRect = tree ? tree.getBoundingClientRect() : null;
+  const rows = Array.from(document.querySelectorAll('[role="treeitem"]'));
+  return {
+    hasTree: tree !== null,
+    rows: rows.map((row) => {
+      const rect = row.getBoundingClientRect();
+      return {
+        id: row.getAttribute('data-folder-id') ?? '',
+        name: row.querySelector('.tree-row__name')?.textContent ?? '',
+        level: Number(row.getAttribute('aria-level') ?? '0'),
+        current: row.getAttribute('aria-current') === 'true',
+        expanded: row.getAttribute('aria-expanded'),
+        hasToggle: row.querySelector('button.tree-row__toggle') !== null,
+        inTreeView: treeRect !== null && rect.top >= treeRect.top - 1 && rect.bottom <= treeRect.bottom + 1,
+      };
+    }),
+  };
+})()`;
+
+const GROUPS_EXPRESSION = `Array.from(document.querySelectorAll('.groups > .group')).map((group) => ({
+  name: group.querySelector('.group__title')?.textContent ?? '',
+  kind: group.getAttribute('data-kind') ?? '',
+  folderId: group.getAttribute('data-folder-id') ?? '',
+  count: Number(group.querySelector('.group__count')?.textContent ?? 'NaN'),
+  chips: Array.from(group.querySelectorAll('.chip')).map((chip) => ({
+    name: chip.querySelector('.chip__name')?.textContent ?? '',
+    count: Number(chip.querySelector('.chip__count')?.textContent ?? 'NaN'),
+    label: chip.getAttribute('aria-label') ?? '',
+  })),
+  cardTitles: Array.from(group.querySelectorAll('ul[role="list"] > li')).map((li) => li.querySelector('.card__title')?.textContent ?? ''),
+}))`;
+
+const BREADCRUMBS_EXPRESSION = `({
+  items: Array.from(document.querySelectorAll('.breadcrumbs__item')).map((item) => item.textContent?.trim() ?? ''),
+  links: Array.from(document.querySelectorAll('.breadcrumbs__link')).map((item) => item.textContent?.trim() ?? ''),
+  current: document.querySelector('.breadcrumbs__current')?.textContent ?? null,
+})`;
+
+const GRID_EXPRESSION = `(() => {
+  const grid = document.querySelector('.group[data-kind="direct"] .cards');
+  const content = document.querySelector('.content');
+  if (!grid || !content) return null;
+  const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').filter((track) => track !== '').length;
+  return {
+    columns,
+    contentMaxWidth: getComputedStyle(content).maxWidth,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
+})()`;
+
+const SIDEBAR_LAYOUT_EXPRESSION = `(() => {
+  const sidebar = document.querySelector('aside.sidebar');
+  const main = document.querySelector('.main');
+  if (!sidebar || !main) return { inert: false, display: '', sidebarWidth: -1, mainWidth: -1 };
+  return {
+    inert: sidebar.hasAttribute('inert'),
+    display: getComputedStyle(sidebar).display,
+    sidebarWidth: Math.round(sidebar.getBoundingClientRect().width),
+    mainWidth: Math.round(main.getBoundingClientRect().width),
+  };
+})()`;
+
+const TOAST_EXPRESSION = `(() => {
+  const toast = document.querySelector('.toast');
+  return toast ? { text: toast.textContent ?? '', role: toast.getAttribute('role') ?? '' } : null;
+})()`;
+
+function asSidebarProbe(value: unknown): SidebarProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    hasTree: record['hasTree'] === true,
+    rows: asArray(record['rows']).flatMap((row) => {
+      const item = asRecord(row);
+      if (item === undefined) return [];
+      return [
+        {
+          id: asString(item['id']) ?? '',
+          name: asString(item['name']) ?? '',
+          level: typeof item['level'] === 'number' ? item['level'] : 0,
+          current: item['current'] === true,
+          expanded: asString(item['expanded']) ?? null,
+          hasToggle: item['hasToggle'] === true,
+          inTreeView: item['inTreeView'] === true,
+        },
+      ];
+    }),
+  };
+}
+
+function asGroupProbes(value: unknown): readonly GroupProbe[] {
+  return asArray(value).flatMap((row) => {
+    const group = asRecord(row);
+    if (group === undefined) return [];
+    return [
+      {
+        name: asString(group['name']) ?? '',
+        kind: asString(group['kind']) ?? '',
+        folderId: asString(group['folderId']) ?? '',
+        count: typeof group['count'] === 'number' ? group['count'] : Number.NaN,
+        chips: asArray(group['chips']).flatMap((chipRow) => {
+          const chip = asRecord(chipRow);
+          if (chip === undefined) return [];
+          return [
+            {
+              name: asString(chip['name']) ?? '',
+              count: typeof chip['count'] === 'number' ? chip['count'] : Number.NaN,
+              label: asString(chip['label']) ?? '',
+            },
+          ];
+        }),
+        cardTitles: asStringArray(group['cardTitles']),
+      },
+    ];
+  });
+}
+
+function asBreadcrumbProbe(value: unknown): BreadcrumbProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    items: asStringArray(record['items']),
+    links: asStringArray(record['links']),
+    current: asString(record['current']) ?? null,
+  };
+}
+
+function asLayoutProbe(value: unknown): SidebarLayout | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    inert: record['inert'] === true,
+    display: asString(record['display']) ?? '',
+    sidebarWidth: typeof record['sidebarWidth'] === 'number' ? record['sidebarWidth'] : -1,
+    mainWidth: typeof record['mainWidth'] === 'number' ? record['mainWidth'] : -1,
+  };
+}
+
+function asToastProbe(value: unknown): ToastProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return { text: asString(record['text']) ?? '', role: asString(record['role']) ?? '' };
+}
+
+function groupsMatch(actual: readonly GroupProbe[], expected: readonly ExpectedGroup[]): boolean {
+  return (
+    actual.length === expected.length &&
+    actual.every((group, i) => {
+      const want = expected[i];
+      if (want === undefined) return false;
+      return (
+        group.name === want.name &&
+        group.kind === want.kind &&
+        group.count === want.count &&
+        group.chips.length === want.chips.length &&
+        group.chips.every((chip, j) => {
+          const wantChip = want.chips[j];
+          return wantChip !== undefined && chip.name === wantChip.name && chip.count === wantChip.count;
+        })
+      );
+    })
+  );
+}
+
+async function waitForSidebar(
+  cdp: CdpClient,
+  sessionId: string,
+  predicate: (probe: SidebarProbe) => boolean,
+  timeoutMs: number,
+): Promise<{ readonly probe: SidebarProbe | undefined; readonly ok: boolean }> {
+  const deadline = Date.now() + timeoutMs;
+  let last: SidebarProbe | undefined;
+  for (;;) {
+    last = asSidebarProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_EXPRESSION));
+    if (last !== undefined && predicate(last)) return { probe: last, ok: true };
+    if (Date.now() >= deadline) return { probe: last, ok: false };
+    await sleep(50);
+  }
+}
+
+async function waitForGroups(
+  cdp: CdpClient,
+  sessionId: string,
+  predicate: (groups: readonly GroupProbe[]) => boolean,
+  timeoutMs: number,
+): Promise<{ readonly value: readonly GroupProbe[] | undefined; readonly ok: boolean }> {
+  const deadline = Date.now() + timeoutMs;
+  let last: readonly GroupProbe[] | undefined;
+  for (;;) {
+    last = asGroupProbes(await evaluate<unknown>(cdp, sessionId, GROUPS_EXPRESSION));
+    if (predicate(last)) return { value: last, ok: true };
+    if (Date.now() >= deadline) return { value: last, ok: false };
+    await sleep(50);
+  }
+}
+
+async function readGroups(cdp: CdpClient, sessionId: string): Promise<readonly GroupProbe[]> {
+  return asGroupProbes(await evaluate<unknown>(cdp, sessionId, GROUPS_EXPRESSION));
+}
+
+async function waitForH1(
+  cdp: CdpClient,
+  sessionId: string,
+  expected: string,
+  timeoutMs: number,
+): Promise<{ readonly value: string | null; readonly ok: boolean }> {
+  const result = await waitForExpression<string | null>(
+    cdp,
+    sessionId,
+    `document.querySelector('h1')?.textContent ?? null`,
+    (value) => value === expected,
+    timeoutMs,
+  );
+  return { value: result.value ?? null, ok: result.ok };
+}
+
+async function waitForBreadcrumbs(
+  cdp: CdpClient,
+  sessionId: string,
+  items: readonly string[],
+  links: readonly string[],
+  timeoutMs: number,
+): Promise<{ readonly value: BreadcrumbProbe | undefined; readonly ok: boolean }> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    BREADCRUMBS_EXPRESSION,
+    (value) => {
+      const probe = asBreadcrumbProbe(value);
+      return (
+        probe !== undefined &&
+        JSON.stringify(probe.items) === JSON.stringify(items) &&
+        JSON.stringify(probe.links) === JSON.stringify(links)
+      );
+    },
+    timeoutMs,
+  );
+  const probe = asBreadcrumbProbe(result.value);
+  return { value: probe, ok: result.ok };
+}
+
+async function waitForLayout(
+  cdp: CdpClient,
+  sessionId: string,
+  predicate: (layout: SidebarLayout) => boolean,
+  timeoutMs: number,
+): Promise<{ readonly value: SidebarLayout | undefined; readonly ok: boolean }> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    SIDEBAR_LAYOUT_EXPRESSION,
+    (value) => {
+      const layout = asLayoutProbe(value);
+      return layout !== undefined && predicate(layout);
+    },
+    timeoutMs,
+  );
+  return { value: asLayoutProbe(result.value), ok: result.ok };
+}
+
+async function readBreadcrumbs(cdp: CdpClient, sessionId: string): Promise<BreadcrumbProbe | undefined> {
+  return asBreadcrumbProbe(await evaluate<unknown>(cdp, sessionId, BREADCRUMBS_EXPRESSION));
+}
+
+async function readStoredFolder(cdp: CdpClient, sessionId: string): Promise<string | null | undefined> {
+  return evaluate<string | null>(cdp, sessionId, `localStorage.getItem(${JSON.stringify(EXPECTED_LAST_FOLDER_KEY)})`);
+}
+
+/** 用真实的鼠标事件（CDP Input）点页面里的元素：先滚到可见再点它中心。 */
+async function clickExpression(cdp: CdpClient, sessionId: string, elementExpression: string): Promise<boolean> {
+  const center = asRecord(
+    await evaluate<unknown>(
+      cdp,
+      sessionId,
+      `(() => {
+        const el = ${elementExpression};
+        if (!el) return null;
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const rect = el.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      })()`,
+    ),
+  );
+  const x = center?.['x'];
+  const y = center?.['y'];
+  if (typeof x !== 'number' || typeof y !== 'number') return false;
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+  await cdp.send(
+    'Input.dispatchMouseEvent',
+    { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 },
+    sessionId,
+  );
+  await cdp.send(
+    'Input.dispatchMouseEvent',
+    { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 },
+    sessionId,
+  );
+  return true;
+}
+
+const sidebarRowExpression = (name: string): string =>
+  `Array.from(document.querySelectorAll('[role="treeitem"]')).find((row) => row.querySelector('.tree-row__name')?.textContent === ${JSON.stringify(name)}) ?? null`;
+
+const chipExpression = (name: string): string =>
+  `Array.from(document.querySelectorAll('.groups .chip')).find((chip) => chip.querySelector('.chip__name')?.textContent === ${JSON.stringify(name)}) ?? null`;
+
+const groupToggleExpression = (name: string): string =>
+  `Array.from(document.querySelectorAll('.groups > .group')).find((group) => group.querySelector('.group__title')?.textContent === ${JSON.stringify(name)})?.querySelector('.group__toggle') ?? null`;
+
+const breadcrumbLinkExpression = (name: string): string =>
+  `Array.from(document.querySelectorAll('.breadcrumbs__link')).find((link) => (link.textContent ?? '').trim() === ${JSON.stringify(name)}) ?? null`;
+
+const sidebarRowToggleExpression = (name: string): string =>
+  `(() => { const row = ${sidebarRowExpression(name)}; return row ? row.querySelector('button.tree-row__toggle') : null; })()`;
+
+const sidebarNames = (probe: SidebarProbe | undefined): readonly string[] => (probe?.rows ?? []).map((row) => row.name);
+
+/** 票 04：侧栏树、面包屑、分组与芯片、侧栏开关、切换文件夹（含持久化）与删除当前文件夹回退。 */
+async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 04 侧栏、导航与分组]');
+
+  const initialSidebar = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => probe.hasTree && probe.rows.some((row) => row.current),
+    3_000,
+  );
+  const rootNames = (initialSidebar.probe?.rows ?? []).filter((row) => row.level === 1).map((row) => row.name);
+  checks.add(
+    `侧栏是 role="tree" 的文件夹树，显示 ${EXPECTED_SIDEBAR_ROOTS.length} 个根文件夹（${EXPECTED_SIDEBAR_ROOTS.join(' / ')}；空的移动设备书签不显示）`,
+    initialSidebar.ok && JSON.stringify(rootNames) === JSON.stringify(EXPECTED_SIDEBAR_ROOTS),
+    JSON.stringify({ hasTree: initialSidebar.probe?.hasTree, rootNames }),
+  );
+  const barRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === '书签栏');
+  const otherRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === '其他书签');
+  checks.add(
+    '当前文件夹「书签栏」在侧栏高亮（aria-current）、有展开箭头并滚动到可见',
+    barRow?.current === true && barRow.inTreeView && barRow.hasToggle,
+    JSON.stringify(barRow),
+  );
+  checks.add(
+    '没有子文件夹的「其他书签」行不显示展开箭头',
+    otherRow !== undefined && !otherRow.hasToggle,
+    JSON.stringify(otherRow),
+  );
+
+  const groups = await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
+  checks.add(
+    `分组数 = 1 + 子文件夹数（${EXPECTED_BAR_GROUPS.length} 组：${EXPECTED_BAR_GROUPS.map((group) => `${group.name}(${group.count})`).join(' / ')}），第一组是书签栏直属书签`,
+    groups.ok,
+    JSON.stringify(groups.value?.map((group) => [group.name, group.kind, group.count])),
+  );
+  const chip = groups.value?.find((group) => group.name === '工具')?.chips[0];
+  checks.add(
+    '「工具」分组里的芯片「前端」文案含共含书签数 2（可见数字与 aria-label 都有）',
+    chip !== undefined &&
+      chip.name === '前端' &&
+      chip.count === 2 &&
+      chip.label.includes('前端') &&
+      chip.label.includes('2'),
+    JSON.stringify(chip),
+  );
+
+  const crumbs = await readBreadcrumbs(cdp, sessionId);
+  checks.add(
+    '主视图头部的面包屑是当前路径「书签栏」，当前项不可点',
+    crumbs !== undefined &&
+      JSON.stringify(crumbs.items) === JSON.stringify(['书签栏']) &&
+      crumbs.links.length === 0 &&
+      crumbs.current === '书签栏',
+    JSON.stringify(crumbs),
+  );
+
+  await assertGridLayout(cdp, sessionId, checks);
+
+  const collapseClicked = await clickExpression(cdp, sessionId, groupToggleExpression('工具'));
+  const collapsed = await waitForGroups(
+    cdp,
+    sessionId,
+    (value) => {
+      const tools = value.find((group) => group.name === '工具');
+      const bar = value.find((group) => group.name === '书签栏');
+      return tools !== undefined && tools.cardTitles.length === 0 && tools.chips.length === 0 && (bar?.cardTitles.length ?? 0) > 0;
+    },
+    1_500,
+  );
+  checks.add(
+    '点分组头的折叠按钮收起该分组（分组体隐藏、其他分组不受影响）',
+    collapseClicked && collapsed.ok,
+    JSON.stringify(collapsed.value?.map((group) => [group.name, group.cardTitles.length])),
+  );
+  await clickExpression(cdp, sessionId, groupToggleExpression('工具'));
+  await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 1_500);
+
+  const layoutBefore = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  const toggleClicked = await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__sidebar-toggle') ?? null`);
+  const hidden = await waitForLayout(
+    cdp,
+    sessionId,
+    (layout) => layout.inert && layout.display === 'none' && layout.mainWidth === VIEWPORT.width,
+    1_500,
+  );
+  checks.add(
+    '工具栏的侧栏开关可收起侧栏：侧栏 inert 且不占位，主视图占满窗口宽度',
+    toggleClicked && hidden.ok && (layoutBefore?.sidebarWidth ?? 0) > 0,
+    JSON.stringify({ before: layoutBefore, after: hidden.value }),
+  );
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__sidebar-toggle') ?? null`);
+  const shown = await waitForLayout(
+    cdp,
+    sessionId,
+    (layout) => !layout.inert && layout.display !== 'none' && layout.sidebarWidth > 0,
+    1_500,
+  );
+  checks.add('再次点侧栏开关展开侧栏，侧栏恢复且不再 inert', shown.ok, JSON.stringify(shown.value));
+
+  const chipClicked = await clickExpression(cdp, sessionId, chipExpression('前端'));
+  const frontH1 = await waitForH1(cdp, sessionId, '前端', 1_500);
+  const frontCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['书签栏', '工具', '前端'], ['书签栏', '工具'], 1_500);
+  checks.add(
+    '点芯片「前端」进入该文件夹：主视图标题变为「前端」，面包屑显示祖先路径且祖先可点',
+    chipClicked && frontH1.ok && frontCrumbs.ok,
+    JSON.stringify({ h1: frontH1.value, crumbs: frontCrumbs.value }),
+  );
+  const frontGroups = await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_FRONTEND_GROUPS), 1_500);
+  checks.add(
+    '进入「前端」后分组数 = 1 + 0（只有当前文件夹直属书签组）',
+    frontGroups.ok,
+    JSON.stringify(frontGroups.value?.map((group) => [group.name, group.kind, group.count])),
+  );
+  const frontSidebar = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) =>
+      JSON.stringify(sidebarNames(probe)) === JSON.stringify(EXPECTED_FRONTEND_SIDEBAR_ROWS) &&
+      probe.rows.some((row) => row.name === '前端' && row.current && row.inTreeView) &&
+      probe.rows.some((row) => row.name === '书签栏' && row.expanded === 'true') &&
+      probe.rows.some((row) => row.name === '工具' && row.expanded === 'true'),
+    2_000,
+  );
+  checks.add(
+    '当前文件夹的祖先在侧栏自动展开，当前行「前端」高亮并滚动到可见',
+    frontSidebar.ok,
+    JSON.stringify(frontSidebar.probe?.rows.map((row) => [row.name, row.level, row.current, row.expanded, row.inTreeView])),
+  );
+  const frontId = frontSidebar.probe?.rows.find((row) => row.name === '前端')?.id ?? '';
+  const storedAfterChip = await readStoredFolder(cdp, sessionId);
+  checks.add(
+    '切换文件夹时把该文件夹写入 localStorage 作为上次浏览的文件夹',
+    frontId !== '' && storedAfterChip === frontId,
+    `localStorage=${JSON.stringify(storedAfterChip)}，前端 id=${frontId}`,
+  );
+  await screenshot(cdp, sessionId, 'newtab-folder.png');
+
+  const crumbClicked = await clickExpression(cdp, sessionId, breadcrumbLinkExpression('工具'));
+  const toolsH1 = await waitForH1(cdp, sessionId, '工具', 1_500);
+  const toolsCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['书签栏', '工具'], ['书签栏'], 1_500);
+  checks.add(
+    '点面包屑里的祖先「工具」进入该文件夹',
+    crumbClicked && toolsH1.ok && toolsCrumbs.ok,
+    JSON.stringify({ h1: toolsH1.value, crumbs: toolsCrumbs.value }),
+  );
+  const toolsGroups = await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_TOOLS_GROUPS), 1_500);
+  checks.add(
+    '「工具」的分组数 = 1 + 1（直属书签组 + 子文件夹「前端」组）',
+    toolsGroups.ok,
+    JSON.stringify(toolsGroups.value?.map((group) => [group.name, group.kind, group.count])),
+  );
+  const toolsSidebar = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => JSON.stringify(sidebarNames(probe)) === JSON.stringify(EXPECTED_TOOLS_SIDEBAR_ROWS),
+    2_000,
+  );
+  checks.add(
+    '离开「前端」后自动展开收回（侧栏不再显示「前端」行）',
+    toolsSidebar.ok,
+    JSON.stringify(sidebarNames(toolsSidebar.probe)),
+  );
+
+  await clickExpression(cdp, sessionId, breadcrumbLinkExpression('书签栏'));
+  const backH1 = await waitForH1(cdp, sessionId, '书签栏', 1_500);
+  checks.add('点面包屑「书签栏」回到书签栏', backH1.ok, String(backH1.value));
+  await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
+
+  const otherClicked = await clickExpression(cdp, sessionId, sidebarRowExpression('其他书签'));
+  const otherH1 = await waitForH1(cdp, sessionId, '其他书签', 1_500);
+  const otherGroups = await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_OTHER_GROUPS), 1_500);
+  const otherCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['其他书签'], [], 1_500);
+  checks.add(
+    '通过 CDP 点侧栏行「其他书签」切换当前文件夹：主视图标题、分组、面包屑都跟着变',
+    otherClicked && otherH1.ok && otherGroups.ok && otherCrumbs.ok,
+    JSON.stringify({ h1: otherH1.value, crumbs: otherCrumbs.value }),
+  );
+  const otherId = otherRow?.id ?? '';
+  const storedAfterRow = await readStoredFolder(cdp, sessionId);
+  checks.add(
+    '点侧栏行后 localStorage 记录的是「其他书签」的 id',
+    otherId !== '' && storedAfterRow === otherId,
+    `localStorage=${JSON.stringify(storedAfterRow)}，其他书签 id=${otherId}`,
+  );
+  await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === '其他书签' && row.current), 2_000);
+
+  await evaluate(cdp, sessionId, 'window.__smokeReloadMarker = 1');
+  await cdp.send('Page.reload', {}, sessionId);
+  const reloaded = await waitForExpression<string | null>(
+    cdp,
+    sessionId,
+    `document.readyState === 'complete' && window.__smokeReloadMarker === undefined ? (document.querySelector('h1')?.textContent ?? null) : null`,
+    (value) => value === '其他书签',
+    10_000,
+  );
+  checks.add(
+    '重新加载页面（相当于打开新标签页）后回到上次浏览的文件夹「其他书签」',
+    reloaded.ok,
+    JSON.stringify(reloaded.value),
+  );
+  await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === '其他书签' && row.current), 2_000);
+
+  await clickExpression(cdp, sessionId, sidebarRowExpression('书签栏'));
+  const barH1 = await waitForH1(cdp, sessionId, '书签栏', 1_500);
+  await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
+  const expandClicked = await clickExpression(cdp, sessionId, sidebarRowToggleExpression('书签栏'));
+  const expandedSidebar = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => probe.rows.some((row) => row.name === '工作') && probe.rows.some((row) => row.name === '工具'),
+    2_000,
+  );
+  checks.add(
+    '点侧栏行的展开箭头展开书签栏，显示子文件夹行「工作」「工具」',
+    barH1.ok && expandClicked && expandedSidebar.ok,
+    JSON.stringify(sidebarNames(expandedSidebar.probe)),
+  );
+  const workClicked = await clickExpression(cdp, sessionId, sidebarRowExpression('工作'));
+  const workH1 = await waitForH1(cdp, sessionId, '工作', 1_500);
+  const workCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['书签栏', '工作'], ['书签栏'], 1_500);
+  checks.add(
+    '点子文件夹行「工作」进入它，面包屑显示两级路径',
+    workClicked && workH1.ok && workCrumbs.ok,
+    JSON.stringify({ h1: workH1.value, crumbs: workCrumbs.value }),
+  );
+
+  const barId = expandedSidebar.probe?.rows.find((row) => row.name === '书签栏')?.id ?? '';
+  const tempFolderId = await evaluate<string>(
+    cdp,
+    sessionId,
+    `(async () => {
+      const node = await chrome.bookmarks.create({ parentId: ${JSON.stringify(barId)}, title: '临时空文件夹' });
+      return node.id;
+    })()`,
+  );
+  const tempRow = await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === '临时空文件夹'), 2_000);
+  checks.add(
+    '在 Chrome 里新建的空文件夹实时出现在侧栏',
+    typeof tempFolderId === 'string' && tempFolderId !== '' && tempRow.ok,
+    String(tempFolderId),
+  );
+  const tempClicked = await clickExpression(cdp, sessionId, sidebarRowExpression('临时空文件夹'));
+  const tempH1 = await waitForH1(cdp, sessionId, '临时空文件夹', 1_500);
+  const emptyText = await waitForExpression<string | null>(
+    cdp,
+    sessionId,
+    `document.querySelector('.empty--folder')?.textContent ?? null`,
+    (value) => value === EXPECTED_EMPTY_FOLDER_TEXT,
+    1_500,
+  );
+  const tempGroupCount = (await readGroups(cdp, sessionId)).length;
+  checks.add(
+    `进入空文件夹显示「${EXPECTED_EMPTY_FOLDER_TEXT}」且没有分组`,
+    tempClicked && tempH1.ok && emptyText.ok && tempGroupCount === 0,
+    JSON.stringify({ h1: tempH1.value, empty: emptyText.value, groups: tempGroupCount }),
+  );
+
+  await evaluate(cdp, sessionId, `chrome.bookmarks.removeTree(${JSON.stringify(tempFolderId ?? '')})`);
+  const fallbackH1 = await waitForH1(cdp, sessionId, '书签栏', 2_000);
+  const toast = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    TOAST_EXPRESSION,
+    (value) => asToastProbe(value)?.text === EXPECTED_FOLDER_DELETED_TOAST,
+    1_500,
+  );
+  const toastProbe = asToastProbe(toast.value);
+  checks.add(
+    `删除当前文件夹后自动回退到书签栏并弹出 toast「${EXPECTED_FOLDER_DELETED_TOAST}」`,
+    fallbackH1.ok && toast.ok && toastProbe?.role === 'status',
+    JSON.stringify({ h1: fallbackH1.value, toast: toastProbe }),
+  );
+  const fallbackSidebar = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.rows.some((row) => row.name === '书签栏' && row.current) &&
+      !probe.rows.some((row) => row.name === '临时空文件夹'),
+    2_000,
+  );
+  checks.add(
+    '回退后侧栏高亮「书签栏」，被删除的文件夹行消失',
+    fallbackSidebar.ok,
+    JSON.stringify(fallbackSidebar.probe?.rows.map((row) => [row.name, row.current])),
+  );
+  const storedAfterDelete = await readStoredFolder(cdp, sessionId);
+  checks.add(
+    '被删除文件夹的回退只改内存，不改写 localStorage（只在用户主动切换时写）',
+    storedAfterDelete === tempFolderId,
+    `localStorage=${JSON.stringify(storedAfterDelete)}，临时文件夹 id=${String(tempFolderId)}`,
+  );
+}
+
+/** 票 04：内容区最大宽 1760px、网格 auto-fill 最小 300px 自适应列数；200% 缩放不横向溢出。 */
+async function assertGridLayout(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 04 网格与自适应]');
+  const narrow = asRecord(await evaluate<unknown>(cdp, sessionId, GRID_EXPRESSION));
+  const narrowColumns = typeof narrow?.['columns'] === 'number' ? narrow['columns'] : -1;
+  checks.add(
+    '内容区最大宽 1760px；1280 宽下卡片网格约 3 列且不横向溢出',
+    narrow?.['contentMaxWidth'] === '1760px' && narrowColumns === 3 && typeof narrow['overflow'] === 'number' && narrow['overflow'] <= 0,
+    JSON.stringify(narrow),
+  );
+
+  await cdp.send(
+    'Emulation.setDeviceMetricsOverride',
+    { width: 1760, height: 900, deviceScaleFactor: 1, mobile: false },
+    sessionId,
+  );
+  const wide = asRecord(await evaluate<unknown>(cdp, sessionId, GRID_EXPRESSION));
+  const wideColumns = typeof wide?.['columns'] === 'number' ? wide['columns'] : -1;
+  checks.add(
+    '窗口变宽到 1760 时列数自动增加且不横向溢出',
+    wideColumns > narrowColumns && typeof wide?.['overflow'] === 'number' && wide['overflow'] <= 0,
+    JSON.stringify({ narrowColumns, wide }),
+  );
+
+  // 200% 缩放相当于 CSS 视口减半。
+  await cdp.send(
+    'Emulation.setDeviceMetricsOverride',
+    { width: Math.round(VIEWPORT.width / 2), height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false },
+    sessionId,
+  );
+  const zoomed = asRecord(await evaluate<unknown>(cdp, sessionId, GRID_EXPRESSION));
+  checks.add(
+    '200% 缩放（CSS 视口 640px）下不横向溢出',
+    typeof zoomed?.['overflow'] === 'number' && zoomed['overflow'] <= 0,
+    JSON.stringify(zoomed),
+  );
+  await cdp.send(
+    'Emulation.setDeviceMetricsOverride',
+    { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false },
+    sessionId,
   );
 }
 

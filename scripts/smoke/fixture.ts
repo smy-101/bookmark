@@ -136,6 +136,92 @@ export const EXPECTED_BAR_CARDS: readonly ExpectedCard[] = [
   },
 ];
 
+/**
+ * 票 03 / 04 冒烟用：书签栏视图里会渲染出来的全部卡片（直属书签 + 「工作」「工具」两个子文件夹分组里的直属书签），
+ * 顺序为分组顺序。用来核对图标请求集合（芯片里的「前端」还没展开成卡片，不在此列）。
+ */
+export const EXPECTED_BAR_VIEW_CARDS: readonly ExpectedCard[] = [
+  ...EXPECTED_BAR_CARDS,
+  {
+    title: '内网 GitLab',
+    host: 'gitlab.internal:8080',
+    openable: true,
+    url: 'http://gitlab.internal:8080/',
+    placeholder: '内',
+  },
+  {
+    title: 'Jenkins',
+    host: '192.168.1.10:8080',
+    openable: true,
+    url: 'http://192.168.1.10:8080/job/build',
+    placeholder: 'J',
+  },
+  {
+    title: '本地说明',
+    host: 'file:///D:/notes/readme.html',
+    openable: false,
+    url: 'file:///D:/notes/readme.html',
+    reason: '本地文件暂不支持打开',
+  },
+  {
+    title: 'GitHub',
+    host: 'github.com',
+    openable: true,
+    url: 'https://github.com/',
+    placeholder: 'G',
+  },
+];
+
+/** 票 04 冒烟的期望值：侧栏显示的根文件夹（夹具里「移动设备书签」为空，不显示）。 */
+export const EXPECTED_SIDEBAR_ROOTS: readonly string[] = ['书签栏', '其他书签'];
+
+export interface ExpectedGroup {
+  readonly name: string;
+  readonly kind: 'direct' | 'folder';
+  /** 分组头显示的直属书签数。 */
+  readonly count: number;
+  /** 分组体里的芯片：更深一层子文件夹与它共含的书签数。 */
+  readonly chips: readonly { readonly name: string; readonly count: number }[];
+}
+
+/** 票 04 冒烟：书签栏视图的分组（第一组是书签栏直属书签，之后「工作」「工具」各一组）。 */
+export const EXPECTED_BAR_GROUPS: readonly ExpectedGroup[] = [
+  { name: '书签栏', kind: 'direct', count: 5, chips: [] },
+  { name: '工作', kind: 'folder', count: 3, chips: [] },
+  { name: '工具', kind: 'folder', count: 1, chips: [{ name: '前端', count: 2 }] },
+];
+
+/** 票 04 冒烟：进入芯片「前端」后的分组（只有当前文件夹一组直属书签）。 */
+export const EXPECTED_FRONTEND_GROUPS: readonly ExpectedGroup[] = [
+  { name: '前端', kind: 'direct', count: 2, chips: [] },
+];
+
+/** 票 04 冒烟：进入「工具」后的分组。 */
+export const EXPECTED_TOOLS_GROUPS: readonly ExpectedGroup[] = [
+  { name: '工具', kind: 'direct', count: 1, chips: [] },
+  { name: '前端', kind: 'folder', count: 2, chips: [] },
+];
+
+/** 票 04 冒烟：进入芯片「前端」后侧栏应显示的行（祖先自动展开）。 */
+export const EXPECTED_FRONTEND_SIDEBAR_ROWS: readonly string[] = ['书签栏', '工作', '工具', '前端', '其他书签'];
+
+/** 票 04 冒烟：进入「工具」后侧栏应显示的行（离开「前端」后它的子行收回）。 */
+export const EXPECTED_TOOLS_SIDEBAR_ROWS: readonly string[] = ['书签栏', '工作', '工具', '其他书签'];
+
+/** 票 04 冒烟：进入「其他书签」后的分组。 */
+export const EXPECTED_OTHER_GROUPS: readonly ExpectedGroup[] = [
+  { name: '其他书签', kind: 'direct', count: 2, chips: [] },
+];
+
+/** 票 04 冒烟：当前文件夹被删除后的回退提示。 */
+export const EXPECTED_FOLDER_DELETED_TOAST = '该文件夹已被删除';
+
+/** 票 04 冒烟：空文件夹的占位文案。 */
+export const EXPECTED_EMPTY_FOLDER_TEXT = '这个文件夹是空的';
+
+/** 票 04 冒烟：「上次浏览的文件夹」在 localStorage 的键名（spec「偏好与首帧」）。 */
+export const EXPECTED_LAST_FOLDER_KEY = 'bookmark-newtab.last-folder';
+
 /** 票 02 冒烟的实时跟随用例：在页面上下文用 chrome.bookmarks.create 新建这条书签、再 remove。 */
 export const SMOKE_CREATED_BOOKMARK = {
   title: '冒烟新增',

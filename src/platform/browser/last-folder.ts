@@ -11,3 +11,12 @@ export function readLastFolderId(): string | null {
     return null;
   }
 }
+
+/** 用户主动切换文件夹时写；存储不可用（被策略禁用、配额满）就不记，不打断浏览。 */
+export function writeLastFolderId(folderId: string): void {
+  try {
+    localStorage.setItem(LAST_FOLDER_KEY, folderId);
+  } catch {
+    // 忽略：记不住上次浏览的文件夹不影响这次浏览
+  }
+}
