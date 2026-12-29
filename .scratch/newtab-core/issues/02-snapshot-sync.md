@@ -32,3 +32,5 @@ Spec: `.scratch/newtab-core/spec.md`（数据流、同步协调器、书签快�
 - 同步协调器：`createSyncCoordinator(bookmarkSource)` 返回 `getState` / `subscribe` / `start`（幂等）/ `retry`，签名贴合 `useSyncExternalStore`。状态 `loading | ready | error`，error 带 `message` 和上一次成功的快照（没有则 null）；刷新期间保持 ready 不闪骨架。导入期间静默窗口 5 s，到期自动退出导入态。
 - `resolveCurrentFolder(snapshot, rememberedFolderId)` 返回 `{ folderId, missingFolderId }`，`missingFolderId` 非空就是"上次浏览的文件夹已被删除"，票 04 用它弹 toast。上次浏览的文件夹键名 `bookmark-newtab.last-folder`（localStorage），目前只有 `readLastFolderId`，写入在票 04。
 - 冒烟：页面 `<h1>` 是当前文件夹显示名（不再是占位标题），只在快照就绪后出现，所以 `waitForPage` 顺带等到了数据；票 01 的「占位标题」断言已改为「主视图标题是当前文件夹『书签栏』」。行的选择器是 `ul[role="list"] > li` 内的 `.row__title` / `.row__host`，票 03 改卡片时要同步改。
+- 与 spec 的一个取舍（code-review 指出）：spec「双序号」写的是"一个序号记录所有事件、一个只由需要立即刷新的事件递增"。实现里后者是 `urgentSeq`，前者没有单独的计数器——"每个事件都重置防抖"就是它的实际作用，另外用读取令牌保证"最新一次读取才算数"。spec 要求的行为（防抖只提交一次、导入期不作废在途读取、导入结束权威读取、静默 5 秒兜底、过期读取丢弃）全部有 Seam 1 测试；不另加一个没人读的计数器。spec 原文未改，是否回写由用户定。
+- code-review（票 01 + 02）其余修复：冒烟期望值 `EXPECTED_BAR_ROWS` / `SMOKE_CREATED_BOOKMARK` 移到 `fixture.ts`（AGENTS.md：夹具与期望值只改那个文件）；删掉没人用的 `CdpClient.isClosed`；`readLastFolderId` 读存储失败时返回 null。

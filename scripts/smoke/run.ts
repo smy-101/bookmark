@@ -12,7 +12,13 @@ import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CdpClient } from './cdp.ts';
-import { BOOKMARK_FIXTURE, buildBookmarksFile, directBookmarks } from './fixture.ts';
+import {
+  BOOKMARK_FIXTURE,
+  EXPECTED_BAR_ROWS,
+  SMOKE_CREATED_BOOKMARK,
+  buildBookmarksFile,
+  directBookmarks,
+} from './fixture.ts';
 import {
   DEFAULT_EDGE_PATH,
   killProcessesWith,
@@ -546,13 +552,7 @@ const sameRows = (actual: RowProbe[] | undefined, expected: ReadonlyArray<readon
     return pair !== undefined && row.title === pair[0] && row.host === pair[1];
   });
 
-/** 夹具书签栏的直属书签：标题（Chrome 顺序）与显示域名。域名独立写死，不从被测代码算。 */
-const BAR_ROWS: ReadonlyArray<readonly [string, string]> = [
-  ['小红书', 'xiaohongshu.com'],
-  ['哔哩哔哩', 'bilibili.com'],
-  ['腾讯云 API 文档', 'cloud.tencent.com'],
-];
-const CREATED_ROW: readonly [string, string] = ['冒烟新增', 'smoke.example'];
+const CREATED_ROW: readonly [string, string] = [SMOKE_CREATED_BOOKMARK.title, SMOKE_CREATED_BOOKMARK.host];
 
 async function assertDirectBookmarks(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
   console.log('\n[票 02 直属书签列表]');
@@ -561,8 +561,8 @@ async function assertDirectBookmarks(cdp: CdpClient, sessionId: string, checks: 
     return { title: asString(record?.['title']) ?? '', host: asString(record?.['host']) ?? '' };
   });
   checks.add(
-    `列表条数等于书签栏直属书签数（${BAR_ROWS.length}），顺序与 Chrome 一致，域名正确`,
-    sameRows(rows, BAR_ROWS),
+    `列表条数等于书签栏直属书签数（${EXPECTED_BAR_ROWS.length}），顺序与 Chrome 一致，域名正确`,
+    sameRows(rows, EXPECTED_BAR_ROWS),
     JSON.stringify(rows),
   );
 }
@@ -573,13 +573,13 @@ async function assertLiveFollow(cdp: CdpClient, sessionId: string, checks: Check
   const CREATE_EXPRESSION = `(async () => {
     const [root] = await chrome.bookmarks.getTree();
     const bar = root.children[0];
-    const node = await chrome.bookmarks.create({ parentId: bar.id, title: '冒烟新增', url: 'https://smoke.example/' });
+    const node = await chrome.bookmarks.create({ parentId: bar.id, title: ${JSON.stringify(SMOKE_CREATED_BOOKMARK.title)}, url: ${JSON.stringify(SMOKE_CREATED_BOOKMARK.url)} });
     return node.id;
   })()`;
   const createdId = await evaluate<string>(cdp, sessionId, CREATE_EXPRESSION);
   checks.add('通过 CDP 在页面上下文新建了一条书签', typeof createdId === 'string' && createdId !== '', String(createdId));
 
-  const withCreated: ReadonlyArray<readonly [string, string]> = [...BAR_ROWS, CREATED_ROW];
+  const withCreated: ReadonlyArray<readonly [string, string]> = [...EXPECTED_BAR_ROWS, CREATED_ROW];
   const afterCreate = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, withCreated), 1_000);
   checks.add(
     `新建后页面在 1 秒内跟随（实测 ${afterCreate.elapsedMs} ms）`,
@@ -590,7 +590,7 @@ async function assertLiveFollow(cdp: CdpClient, sessionId: string, checks: Check
 
   const removeExpression = `chrome.bookmarks.remove(${JSON.stringify(createdId ?? '')})`;
   await evaluate<unknown>(cdp, sessionId, removeExpression).catch(() => undefined);
-  const afterRemove = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, BAR_ROWS), 1_000);
+  const afterRemove = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, EXPECTED_BAR_ROWS), 1_000);
   checks.add(
     `删除后页面在 1 秒内跟随（实测 ${afterRemove.elapsedMs} ms）`,
     afterRemove.ok,

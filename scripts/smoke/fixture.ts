@@ -79,6 +79,23 @@ export function directBookmarks(folder: FixtureFolder): ReadonlyArray<{ title: s
     .map(({ title, url }) => ({ title, url }));
 }
 
+/**
+ * 票 02 冒烟的期望值：书签栏的直属书签在列表里的 [标题, 显示域名]，顺序即 Chrome 顺序。
+ * 域名是独立写死的字面量，不从被测代码算出来。
+ */
+export const EXPECTED_BAR_ROWS: ReadonlyArray<readonly [string, string]> = [
+  ['小红书', 'xiaohongshu.com'],
+  ['哔哩哔哩', 'bilibili.com'],
+  ['腾讯云 API 文档', 'cloud.tencent.com'],
+];
+
+/** 票 02 冒烟的实时跟随用例：在页面上下文用 chrome.bookmarks.create 新建这条书签、再 remove。 */
+export const SMOKE_CREATED_BOOKMARK = {
+  title: '冒烟新增',
+  url: 'https://smoke.example/',
+  host: 'smoke.example',
+} as const;
+
 // ---------------------------------------------------------------------------
 // 转成 Chrome `Bookmarks` 文件格式（components/bookmarks/browser/bookmark_codec.cc）。
 // ---------------------------------------------------------------------------

@@ -118,10 +118,6 @@ export class CdpClient {
     this.#ws.close();
   }
 
-  get isClosed(): boolean {
-    return this.#closed;
-  }
-
   #onMessage(raw: string): void {
     let message: WireMessage;
     try {
