@@ -12,4 +12,11 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
+Each issue file also records its lifecycle state in a `Status:` line. Besides `ready-for-agent` / `ready-for-human` above, the tracker uses:
+
+| Tracker status | Meaning |
+| -------------- | ------- |
+| `in_progress`  | Claimed and being implemented; not yet accepted |
+| `done`         | Implemented and verified |
+
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.

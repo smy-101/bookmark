@@ -1,17 +1,6 @@
 import { memo, type JSX } from 'react';
-import type { UnopenableReason } from '~/src/domain/url';
+import type { BookmarkViewProps } from './bookmark-view';
 import { SiteIcon, type SiteIconClassNames } from './site-icon';
-
-export interface BookmarkCardProps {
-  readonly displayName: string;
-  readonly url: string;
-  readonly displayHost: string;
-  /** 去掉 `www.` 和端口的主机名；只有可打开书签有。 */
-  readonly hostname: string;
-  readonly openable: boolean;
-  /** 不可打开的原因；可打开书签为 null。 */
-  readonly reason: UnopenableReason | null;
-}
 
 /** 卡片的图标类名契约（票 03 冒烟按这些类名断言，搜索面板用自己的 BEM 类名）。 */
 const CARD_ICON_CLASSES: SiteIconClassNames = {
@@ -33,7 +22,7 @@ export const BookmarkCard = memo(function BookmarkCard({
   hostname,
   openable,
   reason,
-}: BookmarkCardProps): JSX.Element {
+}: BookmarkViewProps): JSX.Element {
   const content = (
     <>
       <SiteIcon

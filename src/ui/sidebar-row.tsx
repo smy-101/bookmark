@@ -38,6 +38,8 @@ export const SidebarRow = memo(function SidebarRow({
     onToggle(folderId);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // 只处理行本身的按键：展开按钮上的 Enter / Space 由按钮自己触发折叠。
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onSelect(folderId);

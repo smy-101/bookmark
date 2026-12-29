@@ -1,5 +1,5 @@
-import { faviconUrl } from '~/src/platform/chrome/favicon';
-import { fnv1a } from './hash';
+import { fnv1a } from '~/src/domain/hash';
+import { FAVICON_SIZE, faviconUrl } from '~/src/platform/chrome/favicon';
 
 /**
  * 判断一个书签地址在 Chrome 本机缓存里有没有网站图标。
@@ -10,7 +10,6 @@ import { fnv1a } from './hash';
  * 所以用一次「必然缺失」的地址取当前主题下默认图标的像素指纹，再和拿到的图标比对：相同就当缺失。
  */
 const PROBE_PAGE_URL = 'https://bookmark-newtab.invalid/';
-const ICON_SIZE = 32;
 
 /** 默认图标按深浅主题各有一套，所以指纹也按当前 prefers-color-scheme 分档缓存。 */
 const defaultSignatures = new Map<boolean, Promise<string | null>>();
@@ -19,23 +18,23 @@ const cachedResults = new Map<string, Promise<boolean>>();
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
-    const image = new Image(ICON_SIZE, ICON_SIZE);
+    const image = new Image(FAVICON_SIZE, FAVICON_SIZE);
     image.onload = () => resolve(image);
     image.onerror = () => resolve(null);
     image.src = src;
   });
 }
 
-/** 把图片规范化到 32×32 后取像素指纹；读不到像素时返回 null。 */
+/** 把图片规范化到 FAVICON_SIZE×FAVICON_SIZE 后取像素指纹；读不到像素时返回 null。 */
 function signatureOf(image: HTMLImageElement): string | null {
   const canvas = document.createElement('canvas');
-  canvas.width = ICON_SIZE;
-  canvas.height = ICON_SIZE;
+  canvas.width = FAVICON_SIZE;
+  canvas.height = FAVICON_SIZE;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return null;
-  context.drawImage(image, 0, 0, ICON_SIZE, ICON_SIZE);
+  context.drawImage(image, 0, 0, FAVICON_SIZE, FAVICON_SIZE);
   try {
-    return fnv1a(context.getImageData(0, 0, ICON_SIZE, ICON_SIZE).data).toString(16);
+    return fnv1a(context.getImageData(0, 0, FAVICON_SIZE, FAVICON_SIZE).data).toString(16);
   } catch {
     // 跨源图片会污染画布（扩展自己地址的图标不会）；读不到就当作「看不出来」。
     return null;

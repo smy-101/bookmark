@@ -91,7 +91,7 @@ body {
   flex-direction: column;
 }
 
-/* 内容区最大宽 1760px；网格在其中按最小 300px 自适应列数。 */
+/* 内容区最大宽 1760px；主视图头部与分组区最大宽 1540px，保证网格最多 4 列（5 列至少需要 1548px）。 */
 .content {
   width: 100%;
   max-width: 1760px;
@@ -490,6 +490,7 @@ body {
 /* ---------- 主视图头部 ---------- */
 
 .folder-header {
+  max-width: 1540px;
   margin-bottom: 20px;
 }
 
@@ -567,6 +568,7 @@ body {
 /* ---------- 分组 ---------- */
 
 .groups {
+  max-width: 1540px;
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -682,7 +684,7 @@ body {
 
 /* ---------- 卡片网格与列表 ---------- */
 
-/* 卡片网格：最小 300px 自适应（内容区最大宽 1760px，自然得到 3 到 4 列）。 */
+/* 卡片网格：最小 300px 自适应；分组区上限 1540px，最多 4 列（1280 视口 3 列、1760 视口 4 列）。 */
 .cards {
   margin: 0;
   padding: 0;

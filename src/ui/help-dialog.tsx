@@ -1,6 +1,7 @@
-import { useEffect, useRef, type JSX, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react';
+import { useRef, type JSX, type KeyboardEvent } from 'react';
 import { HELP_RULES, HELP_SHORTCUTS, HELP_TITLE } from './help-text';
 import { CloseIcon } from './icons';
+import { ModalDialog } from './modal-dialog';
 
 interface HelpDialogProps {
   readonly onClose: () => void;
@@ -11,18 +12,7 @@ interface HelpDialogProps {
  * 打开时聚焦关闭按钮；Esc、关闭按钮或点击遮罩关闭，焦点由外层 useHelpDialog 还给触发元素。
  */
 export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog === null) return;
-    if (!dialog.open) dialog.showModal();
-    closeRef.current?.focus();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
     if (event.key !== 'Escape') return;
@@ -31,23 +21,13 @@ export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
     onClose();
   };
 
-  const handleCancel = (event: SyntheticEvent<HTMLDialogElement>): void => {
-    event.preventDefault();
-    onClose();
-  };
-
-  const handleClick = (event: MouseEvent<HTMLDialogElement>): void => {
-    if (event.target === event.currentTarget) onClose();
-  };
-
   return (
-    <dialog
-      ref={dialogRef}
+    <ModalDialog
       className="help-dialog"
-      aria-labelledby="help-dialog-title"
+      labelledBy="help-dialog-title"
+      initialFocusRef={closeRef}
+      onClose={onClose}
       onKeyDown={handleKeyDown}
-      onCancel={handleCancel}
-      onClick={handleClick}
     >
       <header className="help-dialog__header">
         <h2 id="help-dialog-title" className="help-dialog__title">
@@ -98,6 +78,6 @@ export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
       <footer className="help-dialog__footer">
         按 <kbd>Esc</kbd> 关闭
       </footer>
-    </dialog>
+    </ModalDialog>
   );
 }

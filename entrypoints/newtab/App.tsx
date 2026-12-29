@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ThemePreference, ViewPreference } from '~/src/domain/preferences';
 import { createSyncCoordinator } from '~/src/sync/coordinator';
 import { bookmarkSource } from '~/src/platform/chrome/bookmarks';
@@ -43,7 +43,11 @@ export function App() {
   const { folder: currentFolder, missingFolderId, selectFolder, dismissMissing } = useCurrentFolder(snapshot);
   const preferences = usePreferences(preferencesStore);
   useDocumentTheme(preferences.theme);
-  const toggleSidebar = useCallback(() => preferencesStore.toggleSidebar(), []);
+  const [appearanceMenuOpen, setAppearanceMenuOpen] = useState(false);
+  const toggleSidebar = useCallback(() => {
+    setAppearanceMenuOpen(false);
+    preferencesStore.toggleSidebar();
+  }, []);
   const selectTheme = useCallback((theme: ThemePreference) => {
     preferencesStore.setTheme(theme);
   }, []);
@@ -61,10 +65,15 @@ export function App() {
   const { open: helpOpen, openHelp, closeHelp } = useHelpDialog();
   // 打开搜索面板（`/` 或点工具栏搜索框）也算搜索意图，触发拼音库按需加载；帮助对话框不触发。
   const handleOpenSearch = useCallback(() => {
+    setAppearanceMenuOpen(false);
     pinyinController.requestLoad();
     openPanel();
   }, [openPanel]);
-  usePageShortcuts({ onOpenSearch: handleOpenSearch, onToggleSidebar: toggleSidebar, onOpenHelp: openHelp });
+  const handleOpenHelp = useCallback(() => {
+    setAppearanceMenuOpen(false);
+    openHelp();
+  }, [openHelp]);
+  usePageShortcuts({ onOpenSearch: handleOpenSearch, onToggleSidebar: toggleSidebar, onOpenHelp: handleOpenHelp });
 
   return (
     <div className="app" data-view={preferences.view}>
@@ -73,18 +82,20 @@ export function App() {
         currentFolderId={currentFolder?.id ?? null}
         onSelectFolder={selectFolder}
         collapsed={preferences.sidebarCollapsed}
-        onOpenHelp={openHelp}
+        onOpenHelp={handleOpenHelp}
       />
       <div className="main">
         <Toolbar
           sidebarCollapsed={preferences.sidebarCollapsed}
           view={preferences.view}
           theme={preferences.theme}
+          appearanceMenuOpen={appearanceMenuOpen}
           onToggleSidebar={toggleSidebar}
           onOpenSearch={handleOpenSearch}
           onSearchIntent={pinyinController.requestLoad}
           onSelectView={selectView}
           onSelectTheme={selectTheme}
+          onAppearanceMenuOpenChange={setAppearanceMenuOpen}
         />
         <div className="content">
           <MainView

@@ -245,8 +245,12 @@ export const EXPECTED_FOLDER_DELETED_TOAST = '该文件夹已被删除';
 /** 票 04 冒烟：空文件夹的占位文案。 */
 export const EXPECTED_EMPTY_FOLDER_TEXT = '这个文件夹是空的';
 
-/** 票 04 冒烟：侧栏展开（260px）时卡片网格的列数：1280 视口 3 列、1760 视口 4 列（内容区最大宽 1760 + 最小卡片 300）。 */
-export const EXPECTED_GRID_COLUMNS = { narrow: 3, wide: 4 } as const;
+/** 票 01 冒烟：页面标题与界面语言（UI 期望值，只改这里）。 */
+export const EXPECTED_PAGE_TITLE = '书签新标签页';
+export const EXPECTED_HTML_LANG = 'zh-CN';
+
+/** 票 04 冒烟：卡片网格列数：1280 视口 3 列、1760 视口 4 列；1760 视口下侧栏收起也不能超过 4 列。 */
+export const EXPECTED_GRID_COLUMNS = { narrow: 3, wide: 4, collapsedWide: 4 } as const;
 
 /** 票 04 冒烟：「上次浏览的文件夹」在 localStorage 的键名（spec「偏好与首帧」）。 */
 export const EXPECTED_LAST_FOLDER_KEY = 'bookmark-newtab.last-folder';
@@ -330,12 +334,28 @@ export const EXPECTED_PREFERENCES_KEY = 'bookmark-newtab.preferences';
 /** 票 07 冒烟：首帧主题缓存在 localStorage 的键。 */
 export const EXPECTED_THEME_CACHE_KEY = 'bookmark-newtab.theme-cache';
 
+/** 票 07 冒烟：主题偏好值与生效后的 data-theme 值（跟随系统解析为 light / dark）。 */
+export const EXPECTED_THEME_VALUES = {
+  system: 'system',
+  light: 'light',
+  dark: 'dark',
+} as const;
+
 /** 票 07 冒烟：外观菜单的主题三选项（值与可见文案，顺序即菜单顺序）。 */
 export const EXPECTED_THEME_OPTIONS = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
+  { value: EXPECTED_THEME_VALUES.system, label: '跟随系统' },
+  { value: EXPECTED_THEME_VALUES.light, label: '浅色' },
+  { value: EXPECTED_THEME_VALUES.dark, label: '深色' },
 ] as const;
+
+/** 票 07 冒烟：外观按钮的 aria-label。 */
+export const EXPECTED_THEME_MENU_LABEL = '外观';
+
+/** 票 07 冒烟：视图偏好值（data-view、aria-pressed 按钮与存储同步共用）。 */
+export const EXPECTED_VIEW_VALUES = { grid: 'grid', list: 'list' } as const;
+
+/** 票 07 冒烟：侧栏开关按钮随状态变化的 aria-label。 */
+export const EXPECTED_SIDEBAR_TOGGLE_LABELS = { collapse: '收起侧栏', expand: '展开侧栏' } as const;
 
 /** 票 08 冒烟：帮助对话框标题与侧栏底部入口文案（spec「界面结构：帮助对话框」）。 */
 export const EXPECTED_HELP_TITLE = '快捷键与说明';
@@ -352,7 +372,8 @@ export const EXPECTED_HELP_SHORTCUTS = [
   { keys: ['?'], description: '打开快捷键与说明' },
 ] as const;
 
-/** 票 08 冒烟：帮助对话框四条规则里必须出现的关键词（只读、不联网、不可打开书签、新标签页焦点在地址栏）。 */
+/** 票 08 冒烟：帮助对话框关闭按钮的 aria-label 与四条规则里必须出现的关键词。 */
+export const EXPECTED_HELP_CLOSE_LABEL = '关闭';
 export const EXPECTED_HELP_RULE_KEYWORDS = ['只读', '不联网', '不可打开书签', '地址栏', 'Tab'] as const;
 
 // ---------------------------------------------------------------------------

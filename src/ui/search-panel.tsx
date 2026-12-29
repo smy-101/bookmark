@@ -7,16 +7,15 @@ import {
   type ChangeEvent,
   type JSX,
   type KeyboardEvent,
-  type MouseEvent,
-  type SyntheticEvent,
 } from 'react';
 import { folderPath } from '~/src/domain/navigation';
 import type { BookmarkSnapshot } from '~/src/domain/snapshot';
-import type { UnopenableReason } from '~/src/domain/url';
 import type { OpenResultOptions } from '~/src/hooks/use-search-panel';
 import type { PinyinLoadState } from '~/src/search/pinyin-controller';
 import { SEARCH_RESULT_LIMIT, type SearchIndex, type SearchResult } from '~/src/search/search-index';
+import { bookmarkViewOf, type BookmarkViewProps } from './bookmark-view';
 import { SearchIcon } from './icons';
+import { ModalDialog } from './modal-dialog';
 import { SearchResultRow, searchOptionId } from './search-result-row';
 import { PINYIN_LOADING_TEXT, SEARCH_PLACEHOLDER, SEARCH_SHORTCUT_HINTS } from './search-text';
 
@@ -31,14 +30,8 @@ interface SearchPanelProps {
   readonly onOpenResult: (bookmarkId: string, options: OpenResultOptions) => void;
 }
 
-interface SearchRowData {
+interface SearchRowData extends BookmarkViewProps {
   readonly id: string;
-  readonly displayName: string;
-  readonly url: string;
-  readonly displayHost: string;
-  readonly hostname: string;
-  readonly openable: boolean;
-  readonly reason: UnopenableReason | null;
   readonly folderPath: string;
 }
 
@@ -59,24 +52,12 @@ export function SearchPanel({
   onClose,
   onOpenResult,
 }: SearchPanelProps): JSX.Element {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const composingRef = useRef(false);
   const compositionEndedAtRef = useRef(-Infinity);
-
-  // 打开时用原生模态 showModal() 让它进入顶层并聚焦输入框；卸载时关闭。
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog === null) return;
-    if (!dialog.open) dialog.showModal();
-    inputRef.current?.focus();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, []);
 
   const searchResult = useMemo<SearchResult>(() => {
     if (snapshot === null || index === null) return EMPTY_RESULT;
@@ -88,16 +69,10 @@ export function SearchPanel({
     return searchResult.ids.flatMap((id) => {
       const bookmark = snapshot.bookmark(id);
       if (bookmark === undefined) return [];
-      const { classification } = bookmark;
       return [
         {
           id: bookmark.id,
-          displayName: bookmark.displayName,
-          url: bookmark.url,
-          displayHost: classification.displayHost,
-          hostname: classification.openable ? classification.hostname : '',
-          openable: classification.openable,
-          reason: classification.openable ? null : classification.reason,
+          ...bookmarkViewOf(bookmark),
           folderPath: folderPath(snapshot, bookmark.parentId),
         },
       ];
@@ -128,14 +103,11 @@ export function SearchPanel({
     [onOpenResult, session],
   );
 
-  const isImeProtected = (event: KeyboardEvent<HTMLInputElement>): boolean =>
-    event.nativeEvent.isComposing ||
-    event.nativeEvent.keyCode === 229 ||
+  const isImeProtected = (event?: KeyboardEvent<HTMLInputElement>): boolean =>
     composingRef.current ||
-    performance.now() - compositionEndedAtRef.current < IME_GUARD_MS;
-
-  const isImeProtectedNow = (): boolean =>
-    composingRef.current || performance.now() - compositionEndedAtRef.current < IME_GUARD_MS;
+    performance.now() - compositionEndedAtRef.current < IME_GUARD_MS ||
+    event?.nativeEvent.isComposing === true ||
+    event?.nativeEvent.keyCode === 229;
 
   const handleQueryChange = (event: ChangeEvent<HTMLInputElement>): void => {
     setQuery(event.target.value);
@@ -181,24 +153,13 @@ export function SearchPanel({
     }
   };
 
-  // 原生 dialog 默认 Esc 关闭；这里接管，确保输入法组合期间不误关，并统一走 onClose。
-  const handleCancel = (event: SyntheticEvent<HTMLDialogElement>): void => {
-    event.preventDefault();
-    if (isImeProtectedNow()) return;
-    onClose();
-  };
-
-  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>): void => {
-    if (event.target === event.currentTarget) onClose();
-  };
-
   return (
-    <dialog
-      ref={dialogRef}
+    <ModalDialog
       className="search-panel"
-      aria-labelledby="search-panel-title"
-      onCancel={handleCancel}
-      onClick={handleDialogClick}
+      labelledBy="search-panel-title"
+      initialFocusRef={inputRef}
+      onClose={onClose}
+      canClose={() => !isImeProtected()}
     >
       <h2 id="search-panel-title" className="visually-hidden">
         搜索书签
@@ -250,6 +211,6 @@ export function SearchPanel({
         </span>
         <span className="search-panel__hints">{SEARCH_SHORTCUT_HINTS}</span>
       </footer>
-    </dialog>
+    </ModalDialog>
   );
 }

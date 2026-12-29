@@ -14,12 +14,13 @@ interface MainViewProps {
   readonly onSelectFolder: (folderId: string) => void;
 }
 
-/** 读取中的骨架：几行灰色占位，标记 aria-busy 让辅助技术知道内容还没到。 */
+/** 读取中的骨架：几行灰色占位，用 status 告知辅助技术内容还没到。 */
 function Skeleton(): JSX.Element {
   return (
-    <div className="skeleton" aria-busy="true" aria-hidden="true">
+    <div className="skeleton" role="status" aria-busy="true">
+      <span className="visually-hidden">正在读取书签</span>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="skeleton__row" />
+        <div key={i} className="skeleton__row" aria-hidden="true" />
       ))}
     </div>
   );

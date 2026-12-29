@@ -1,4 +1,4 @@
-import { fnv1a } from './hash';
+import { fnv1a } from '~/src/domain/hash';
 
 /** 首字母占位的底色档数：与 style.css 里 `.card__avatar[data-hue='0'..'7']` 一一对应。 */
 const AVATAR_HUES = 8;

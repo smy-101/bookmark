@@ -1,17 +1,9 @@
 import { memo, type JSX, type MouseEvent } from 'react';
-import type { UnopenableReason } from '~/src/domain/url';
+import type { BookmarkViewProps } from './bookmark-view';
 import { SiteIcon, type SiteIconClassNames } from './site-icon';
 
-export interface SearchResultRowProps {
+export interface SearchResultRowProps extends BookmarkViewProps {
   readonly bookmarkId: string;
-  readonly displayName: string;
-  readonly url: string;
-  readonly displayHost: string;
-  /** 去掉 `www.` 和端口的主机名；只有可打开书签有。 */
-  readonly hostname: string;
-  readonly openable: boolean;
-  /** 不可打开的原因；可打开书签为 null。 */
-  readonly reason: UnopenableReason | null;
   /** 所在文件夹路径（根到父文件夹，用 ` / ` 连接显示名）。 */
   readonly folderPath: string;
   readonly selected: boolean;

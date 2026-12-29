@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import type { BookmarkSnapshot } from '~/src/domain/snapshot';
 import { openInNewTab } from '~/src/platform/chrome/navigation';
 import { resolveOpenTarget } from '~/src/search/open-target';
+import { useModalDialog } from './use-modal-dialog';
 
 export interface OpenResultOptions {
   /** true 后台打开、面板不关；false 前台打开（切到新标签页）并关闭面板。 */
@@ -25,39 +26,16 @@ export interface SearchPanelController {
  * 关闭面板后把焦点还给打开前的元素。
  */
 export function useSearchPanel(snapshot: BookmarkSnapshot | null): SearchPanelController {
-  const [session, setSession] = useState<number | null>(null);
+  const { value: session, valueRef: openSessionRef, open: openDialog, close: closeDialog } = useModalDialog<number>();
   const nextSessionRef = useRef(0);
-  /** 当前打开的会话号；面板关闭时为 null，旧会话的延迟请求因此失效。 */
-  const openSessionRef = useRef<number | null>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(false);
 
   const openPanel = useCallback(() => {
     if (openSessionRef.current !== null) return;
     nextSessionRef.current += 1;
-    openSessionRef.current = nextSessionRef.current;
-    const active = document.activeElement;
-    openerRef.current = active instanceof HTMLElement ? active : null;
-    setSession(nextSessionRef.current);
-  }, []);
+    openDialog(nextSessionRef.current);
+  }, [openDialog, openSessionRef]);
 
-  const closePanel = useCallback(() => {
-    openSessionRef.current = null;
-    setSession(null);
-  }, []);
-
-  // 对话框卸载（原生 dialog 关闭）后，把焦点还给打开面板之前的元素。
-  useEffect(() => {
-    if (session !== null) {
-      wasOpenRef.current = true;
-      return;
-    }
-    if (!wasOpenRef.current) return;
-    wasOpenRef.current = false;
-    const opener = openerRef.current;
-    openerRef.current = null;
-    if (opener !== null && opener.isConnected) opener.focus();
-  }, [session]);
+  const closePanel = useCallback(() => closeDialog(), [closeDialog]);
 
   const openResult = useCallback(
     (bookmarkId: string, options: OpenResultOptions) => {
@@ -67,12 +45,9 @@ export function useSearchPanel(snapshot: BookmarkSnapshot | null): SearchPanelCo
       });
       if (target === null) return;
       void openInNewTab(target.url, { active: !options.background }).catch(() => undefined);
-      if (!options.background) {
-        openSessionRef.current = null;
-        setSession(null);
-      }
+      if (!options.background) closeDialog();
     },
-    [snapshot],
+    [snapshot, openSessionRef, closeDialog],
   );
 
   return { session, openPanel, closePanel, openResult };
