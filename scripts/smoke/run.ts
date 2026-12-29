@@ -24,6 +24,12 @@ import {
   EXPECTED_GRID_COLUMNS,
   EXPECTED_LAST_FOLDER_KEY,
   EXPECTED_OTHER_GROUPS,
+  EXPECTED_SEARCH_NO_MATCH_QUERY,
+  EXPECTED_SEARCH_PLACEHOLDER,
+  EXPECTED_SEARCH_QUERY,
+  EXPECTED_SEARCH_RESULTS,
+  EXPECTED_SEARCH_SHORTCUT_KEYS,
+  EXPECTED_SEARCH_STATUS,
   EXPECTED_SIDEBAR_ROOTS,
   EXPECTED_TOOLS_GROUPS,
   EXPECTED_TOOLS_SIDEBAR_ROWS,
@@ -560,6 +566,7 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   await assertCardContrast(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
   await assertSidebarNavigation(cdp, sessionId, checks);
+  await assertSearchPanel(cdp, sessionId, targetId, checks);
   assertQuietPage(collector.events, checks);
 }
 
@@ -1189,7 +1196,12 @@ async function readStoredFolder(cdp: CdpClient, sessionId: string): Promise<stri
 }
 
 /** 用真实的鼠标事件（CDP Input）点页面里的元素：先滚到可见再点它中心。 */
-async function clickExpression(cdp: CdpClient, sessionId: string, elementExpression: string): Promise<boolean> {
+async function clickExpression(
+  cdp: CdpClient,
+  sessionId: string,
+  elementExpression: string,
+  button: 'left' | 'middle' = 'left',
+): Promise<boolean> {
   const center = asRecord(
     await evaluate<unknown>(
       cdp,
@@ -1206,15 +1218,16 @@ async function clickExpression(cdp: CdpClient, sessionId: string, elementExpress
   const x = center?.['x'];
   const y = center?.['y'];
   if (typeof x !== 'number' || typeof y !== 'number') return false;
+  const pressedButtons = button === 'left' ? 1 : 4;
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
   await cdp.send(
     'Input.dispatchMouseEvent',
-    { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 },
+    { type: 'mousePressed', x, y, button, buttons: pressedButtons, clickCount: 1 },
     sessionId,
   );
   await cdp.send(
     'Input.dispatchMouseEvent',
-    { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 },
+    { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 },
     sessionId,
   );
   return true;
@@ -1601,6 +1614,490 @@ async function assertGridLayout(cdp: CdpClient, sessionId: string, checks: Check
     'Emulation.setDeviceMetricsOverride',
     { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false },
     sessionId,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 票 05：搜索面板（标题 + 域名）
+// ---------------------------------------------------------------------------
+
+interface SearchResultProbe {
+  readonly bookmarkId: string;
+  readonly optionId: string;
+  readonly title: string;
+  readonly host: string;
+  readonly path: string;
+  readonly selected: boolean;
+  readonly role: string;
+  readonly disabled: boolean;
+  readonly hasIcon: boolean;
+}
+
+interface SearchPanelProbe {
+  readonly open: boolean;
+  readonly modal: boolean;
+  readonly labelledBy: string;
+  readonly labelText: string;
+  readonly focusedInput: boolean;
+  readonly inputValue: string;
+  readonly activeDescendant: string | null;
+  readonly listRole: string;
+  readonly status: string;
+  readonly hints: string;
+  readonly results: readonly SearchResultProbe[];
+}
+
+const SEARCH_PANEL_EXPRESSION = `(() => {
+  const dialog = document.querySelector('dialog.search-panel');
+  if (!dialog) return null;
+  const input = dialog.querySelector('input.search-panel__input');
+  const list = dialog.querySelector('.search-results');
+  const rows = Array.from(dialog.querySelectorAll('.search-result'));
+  return {
+    open: dialog.hasAttribute('open'),
+    modal: dialog.matches(':modal'),
+    labelledBy: dialog.getAttribute('aria-labelledby') ?? '',
+    labelText: dialog.querySelector('#search-panel-title')?.textContent ?? '',
+    focusedInput: document.activeElement === input,
+    inputValue: input?.value ?? '',
+    activeDescendant: input?.getAttribute('aria-activedescendant') ?? null,
+    listRole: list?.getAttribute('role') ?? '',
+    status: dialog.querySelector('.search-panel__status-text')?.textContent ?? '',
+    hints: dialog.querySelector('.search-panel__hints')?.textContent ?? '',
+    results: rows.map((row) => ({
+      bookmarkId: row.getAttribute('data-bookmark-id') ?? '',
+      optionId: row.id ?? '',
+      title: row.querySelector('.search-result__title')?.textContent ?? '',
+      host: row.querySelector('.search-result__host')?.textContent ?? '',
+      path: row.querySelector('.search-result__path')?.textContent ?? '',
+      selected: row.getAttribute('aria-selected') === 'true',
+      role: row.getAttribute('role') ?? '',
+      disabled: row.getAttribute('aria-disabled') === 'true' || row.classList.contains('search-result--disabled'),
+      hasIcon: row.querySelector('.search-result__favicon, .search-result__avatar, .search-result__generic') !== null,
+    })),
+  };
+})()`;
+
+function asSearchResultProbe(value: unknown): SearchResultProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    bookmarkId: asString(record['bookmarkId']) ?? '',
+    optionId: asString(record['optionId']) ?? '',
+    title: asString(record['title']) ?? '',
+    host: asString(record['host']) ?? '',
+    path: asString(record['path']) ?? '',
+    selected: record['selected'] === true,
+    role: asString(record['role']) ?? '',
+    disabled: record['disabled'] === true,
+    hasIcon: record['hasIcon'] === true,
+  };
+}
+
+function asSearchPanelProbe(value: unknown): SearchPanelProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    open: record['open'] === true,
+    modal: record['modal'] === true,
+    labelledBy: asString(record['labelledBy']) ?? '',
+    labelText: asString(record['labelText']) ?? '',
+    focusedInput: record['focusedInput'] === true,
+    inputValue: asString(record['inputValue']) ?? '',
+    activeDescendant: asString(record['activeDescendant']) ?? null,
+    listRole: asString(record['listRole']) ?? '',
+    status: asString(record['status']) ?? '',
+    hints: asString(record['hints']) ?? '',
+    results: asArray(record['results']).flatMap((row) => {
+      const probe = asSearchResultProbe(row);
+      return probe === undefined ? [] : [probe];
+    }),
+  };
+}
+
+async function readSearchPanel(cdp: CdpClient, sessionId: string): Promise<SearchPanelProbe | undefined> {
+  return asSearchPanelProbe(await evaluate<unknown>(cdp, sessionId, SEARCH_PANEL_EXPRESSION));
+}
+
+async function waitForSearchPanel(
+  cdp: CdpClient,
+  sessionId: string,
+  predicate: (probe: SearchPanelProbe) => boolean,
+  timeoutMs: number,
+): Promise<{ readonly probe: SearchPanelProbe | undefined; readonly ok: boolean; readonly elapsedMs: number }> {
+  const startedAt = Date.now();
+  let probe: SearchPanelProbe | undefined;
+  for (;;) {
+    probe = await readSearchPanel(cdp, sessionId);
+    const elapsedMs = Date.now() - startedAt;
+    if (probe !== undefined && predicate(probe)) return { probe, ok: true, elapsedMs };
+    if (elapsedMs >= timeoutMs) return { probe, ok: false, elapsedMs };
+    await sleep(50);
+  }
+}
+
+async function waitForSearchPanelClosed(
+  cdp: CdpClient,
+  sessionId: string,
+  timeoutMs: number,
+): Promise<{ readonly closed: boolean; readonly elapsedMs: number }> {
+  const result = await waitForExpression<unknown>(cdp, sessionId, SEARCH_PANEL_EXPRESSION, (value) => value === null, timeoutMs);
+  return { closed: result.ok, elapsedMs: result.elapsedMs };
+}
+
+interface PageTargetInfo {
+  readonly targetId: string;
+  readonly url: string;
+}
+
+async function pageTargets(cdp: CdpClient): Promise<readonly PageTargetInfo[]> {
+  const response = await cdp.send<{ targetInfos?: unknown }>('Target.getTargets');
+  return asArray(response.targetInfos).flatMap((entry) => {
+    const record = asRecord(entry);
+    if (record === undefined || record['type'] !== 'page') return [];
+    const targetId = asString(record['targetId']);
+    if (targetId === undefined) return [];
+    return [{ targetId, url: asString(record['url']) ?? '' }];
+  });
+}
+
+async function pageTargetIds(cdp: CdpClient): Promise<ReadonlySet<string>> {
+  return new Set((await pageTargets(cdp)).map((target) => target.targetId));
+}
+
+function sameTargetIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((id) => b.has(id));
+}
+
+interface KeySpec {
+  readonly key: string;
+  readonly code: string;
+  readonly windowsVirtualKeyCode: number;
+  readonly modifiers?: number;
+}
+
+const SLASH_KEY: KeySpec = { key: '/', code: 'Slash', windowsVirtualKeyCode: 191 };
+const ARROW_UP_KEY: KeySpec = { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 };
+const ARROW_DOWN_KEY: KeySpec = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 };
+const ENTER_KEY: KeySpec = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+const CTRL_ENTER_KEY: KeySpec = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 };
+const ESCAPE_KEY: KeySpec = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+
+async function pressKey(cdp: CdpClient, sessionId: string, spec: KeySpec): Promise<void> {
+  const params = {
+    key: spec.key,
+    code: spec.code,
+    windowsVirtualKeyCode: spec.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: spec.windowsVirtualKeyCode,
+    modifiers: spec.modifiers ?? 0,
+  };
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...params }, sessionId);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params }, sessionId);
+}
+
+/** 票 05：搜索面板的打开入口（`/`、工具栏）、输入即搜、结果行与状态栏、键盘/鼠标操作、输入法保护、Esc 关闭与焦点归还。 */
+async function assertSearchPanel(cdp: CdpClient, sessionId: string, targetId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 05 搜索面板（标题 + 域名）]');
+
+  const toolbarSearch = asRecord(
+    await evaluate<unknown>(
+      cdp,
+      sessionId,
+      `(() => {
+        const button = document.querySelector('.toolbar__search');
+        if (!button) return null;
+        return {
+          text: button.querySelector('.toolbar__search-placeholder')?.textContent ?? '',
+          kbd: button.querySelector('kbd')?.textContent ?? '',
+          hasIcon: button.querySelector('.toolbar__search-icon') !== null,
+          popup: button.getAttribute('aria-haspopup') ?? '',
+        };
+      })()`,
+    ),
+  );
+  checks.add(
+    `工具栏搜索入口有搜索图标、占位文案「${EXPECTED_SEARCH_PLACEHOLDER}」和 / 快捷键提示，点击会打开对话框`,
+    toolbarSearch?.['text'] === EXPECTED_SEARCH_PLACEHOLDER &&
+      toolbarSearch['kbd'] === '/' &&
+      toolbarSearch['hasIcon'] === true &&
+      toolbarSearch['popup'] === 'dialog',
+    JSON.stringify(toolbarSearch),
+  );
+
+  // 页面级快捷键只在不处于输入框时生效：先把焦点移出任何控件（相当于点了页面空白处）。
+  await evaluate(
+    cdp,
+    sessionId,
+    `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`,
+  );
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  const opened = await waitForSearchPanel(cdp, sessionId, (probe) => probe.open && probe.modal && probe.focusedInput, 2_000);
+  const openedProbe = opened.probe;
+  checks.add(
+    '按 / 打开原生 <dialog> 模态搜索面板，立即聚焦输入框，对话框有 aria-labelledby 指向标题',
+    opened.ok && openedProbe?.focusedInput === true && openedProbe.labelledBy === 'search-panel-title' && openedProbe.labelText !== '',
+    JSON.stringify(openedProbe),
+  );
+
+  await cdp.send('Input.insertText', { text: EXPECTED_SEARCH_QUERY }, sessionId);
+  const resultsReady = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.results.length === EXPECTED_SEARCH_RESULTS.length &&
+      probe.status === EXPECTED_SEARCH_STATUS.count &&
+      probe.activeDescendant !== null,
+    2_000,
+  );
+  const probe = resultsReady.probe;
+  const rowsData = probe?.results ?? [];
+  const rowsMatch =
+    rowsData.length === EXPECTED_SEARCH_RESULTS.length &&
+    rowsData.every((row, index) => {
+      const want = EXPECTED_SEARCH_RESULTS[index];
+      return (
+        want !== undefined &&
+        row.title === want.title &&
+        row.host === want.host &&
+        row.path === want.path &&
+        row.hasIcon &&
+        row.role === 'option'
+      );
+    });
+  checks.add(
+    `输入「${EXPECTED_SEARCH_QUERY}」后结果数与夹具一致（${EXPECTED_SEARCH_RESULTS.length} 条），首条是「${EXPECTED_SEARCH_RESULTS[0]?.title ?? '?'}」，每行有图标 / 标题 / 域名 / 文件夹路径标签`,
+    resultsReady.ok && rowsMatch,
+    JSON.stringify(rowsData),
+  );
+  const firstRow = rowsData[0];
+  checks.add(
+    '默认选中第一条，输入框的 aria-activedescendant 指向选中结果行',
+    firstRow !== undefined && probe?.activeDescendant === firstRow.optionId && firstRow.selected,
+    JSON.stringify({ activeDescendant: probe?.activeDescendant, firstRow }),
+  );
+  checks.add(
+    `状态栏显示「${EXPECTED_SEARCH_STATUS.count}」，右侧快捷键提示含 ${EXPECTED_SEARCH_SHORTCUT_KEYS.join(' / ')}`,
+    probe?.status === EXPECTED_SEARCH_STATUS.count &&
+      EXPECTED_SEARCH_SHORTCUT_KEYS.every((key) => (probe?.hints ?? '').includes(key)),
+    JSON.stringify({ status: probe?.status, hints: probe?.hints }),
+  );
+  await screenshot(cdp, sessionId, 'newtab-search.png');
+
+  // 键盘选择：↑ 从第一条循环到最后一条，↓ 循环回第一条，再 ↓ 到第二条。
+  await pressKey(cdp, sessionId, ARROW_UP_KEY);
+  const wrappedUp = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (current) => current.results[1]?.selected === true && current.activeDescendant === current.results[1]?.optionId,
+    1_000,
+  );
+  checks.add(
+    '按 ↑ 从第一条循环到最后一条，aria-activedescendant 跟着变',
+    wrappedUp.ok,
+    JSON.stringify(wrappedUp.probe?.results.map((row) => [row.title, row.selected])),
+  );
+  await pressKey(cdp, sessionId, ARROW_DOWN_KEY);
+  const wrappedDown = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (current) => current.results[0]?.selected === true && current.activeDescendant === current.results[0]?.optionId,
+    1_000,
+  );
+  checks.add(
+    '按 ↓ 从最后一条循环回第一条',
+    wrappedDown.ok,
+    JSON.stringify(wrappedDown.probe?.results.map((row) => [row.title, row.selected])),
+  );
+
+  // 目标跟踪：确认新标签页真的出现（即使随后跳转或加载失败，也记下它创建的 URL）。
+  const discoveredTargetUrls = new Map<string, Set<string>>();
+  const rememberTarget = (params: unknown): void => {
+    const info = asRecord(asRecord(params)?.['targetInfo']);
+    if (info?.['type'] !== 'page') return;
+    const id = asString(info['targetId']);
+    const url = asString(info['url']);
+    if (id === undefined || url === undefined || url === '') return;
+    const urls = discoveredTargetUrls.get(id) ?? new Set<string>();
+    urls.add(url);
+    discoveredTargetUrls.set(id, urls);
+  };
+  cdp.on('Target.targetCreated', rememberTarget);
+  cdp.on('Target.targetInfoChanged', rememberTarget);
+  await cdp.send('Target.setDiscoverTargets', { discover: true });
+
+  const waitForNewTarget = async (
+    beforeIds: ReadonlySet<string>,
+    urlPrefix: string,
+    timeoutMs: number,
+  ): Promise<{ readonly ok: boolean; readonly url: string | undefined; readonly elapsedMs: number }> => {
+    const startedAt = Date.now();
+    for (;;) {
+      const current = await pageTargets(cdp);
+      for (const target of current) {
+        if (beforeIds.has(target.targetId)) continue;
+        const seen = [target.url, ...(discoveredTargetUrls.get(target.targetId) ?? [])];
+        if (seen.some((url) => url.startsWith(urlPrefix))) {
+          return { ok: true, url: target.url, elapsedMs: Date.now() - startedAt };
+        }
+      }
+      for (const [id, urls] of discoveredTargetUrls) {
+        if (beforeIds.has(id)) continue;
+        const matched = [...urls].find((url) => url.startsWith(urlPrefix));
+        if (matched !== undefined) return { ok: true, url: matched, elapsedMs: Date.now() - startedAt };
+      }
+      if (Date.now() - startedAt >= timeoutMs) return { ok: false, url: undefined, elapsedMs: Date.now() - startedAt };
+      await sleep(50);
+    }
+  };
+
+  const beforeBackground = await pageTargetIds(cdp);
+  await pressKey(cdp, sessionId, CTRL_ENTER_KEY);
+  const backgroundTarget = await waitForNewTarget(beforeBackground, EXPECTED_SEARCH_RESULTS[0]?.url ?? '', 2_000);
+  const stillOpen = await readSearchPanel(cdp, sessionId);
+  checks.add(
+    `Ctrl+Enter 后台打开选中项「${EXPECTED_SEARCH_RESULTS[0]?.title ?? '?'}」（出现新标签页目标）且面板不关`,
+    backgroundTarget.ok && stillOpen?.open === true,
+    JSON.stringify({ backgroundTarget, panelOpen: stillOpen?.open }),
+  );
+
+  await pressKey(cdp, sessionId, ARROW_DOWN_KEY);
+  const secondSelected = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (current) => current.results[1]?.selected === true,
+    1_000,
+  );
+  const beforeActive = await pageTargetIds(cdp);
+  await pressKey(cdp, sessionId, ENTER_KEY);
+  const activeTarget = await waitForNewTarget(beforeActive, EXPECTED_SEARCH_RESULTS[1]?.url ?? '', 2_000);
+  const closedAfterEnter = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add(
+    `按 ↓ 选中第二条后按 Enter 在新标签页打开「${EXPECTED_SEARCH_RESULTS[1]?.title ?? '?'}」并关闭面板`,
+    secondSelected.ok && activeTarget.ok && closedAfterEnter.closed,
+    JSON.stringify({ secondSelected: secondSelected.ok, activeTarget, closedAfterEnter }),
+  );
+  // 新标签页在前台打开后，把原来的新标签页调回前台，后面的 CDP 输入继续落在它上面。
+  await cdp.send('Target.activateTarget', { targetId });
+  await cdp.send('Page.bringToFront', {}, sessionId);
+
+  // 工具栏搜索框是鼠标入口；Esc 关闭后焦点回到打开它的按钮。
+  const toolbarClicked = await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__search') ?? null`);
+  const openedByToolbar = await waitForSearchPanel(cdp, sessionId, (current) => current.open && current.focusedInput, 2_000);
+  checks.add('点工具栏搜索框也能打开面板并聚焦输入框', toolbarClicked && openedByToolbar.ok, JSON.stringify(openedByToolbar.probe));
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const closedByEsc = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  const focusRestored = await evaluate<boolean>(
+    cdp,
+    sessionId,
+    `document.activeElement?.classList?.contains('toolbar__search') === true`,
+  );
+  checks.add(
+    '按 Esc 关闭面板，焦点还给打开面板前的元素（工具栏搜索框）',
+    closedByEsc.closed && focusRestored === true,
+    JSON.stringify({ closedByEsc, focusRestored }),
+  );
+
+  // 输入法保护：用 CDP 的 Input.imeSetComposition 模拟中文组合，组合期间的 Enter / Esc 一律忽略。
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  const openedForIme = await waitForSearchPanel(cdp, sessionId, (current) => current.open && current.focusedInput, 2_000);
+  await cdp.send(
+    'Input.imeSetComposition',
+    { text: EXPECTED_SEARCH_QUERY, selectionStart: EXPECTED_SEARCH_QUERY.length, selectionEnd: EXPECTED_SEARCH_QUERY.length },
+    sessionId,
+  );
+  const composingResults = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (current) => current.results.length === EXPECTED_SEARCH_RESULTS.length,
+    2_000,
+  );
+  const beforeIme = await pageTargetIds(cdp);
+  await pressKey(cdp, sessionId, ENTER_KEY);
+  await sleep(300);
+  const afterImeEnter = await pageTargetIds(cdp);
+  const panelAfterImeEnter = await readSearchPanel(cdp, sessionId);
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  await sleep(100);
+  const panelAfterImeEsc = await readSearchPanel(cdp, sessionId);
+  checks.add(
+    `Input.imeSetComposition 组合期间（已出现 ${composingResults.probe?.results.length ?? 0} 条结果）按 Enter 不打开任何新标签页、按 Esc 不关面板`,
+    openedForIme.ok &&
+      composingResults.ok &&
+      sameTargetIds(beforeIme, afterImeEnter) &&
+      panelAfterImeEnter?.open === true &&
+      panelAfterImeEsc?.open === true,
+    JSON.stringify({
+      composingResults: composingResults.probe?.results.length,
+      targetIdsUnchanged: sameTargetIds(beforeIme, afterImeEnter),
+      openAfterEnter: panelAfterImeEnter?.open,
+      openAfterEsc: panelAfterImeEsc?.open,
+    }),
+  );
+  // 取消组合，等 35 ms 保护窗口过去后 Esc 恢复正常关闭。
+  await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 }, sessionId);
+  await sleep(60);
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const closedAfterIme = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add(
+    '取消输入法组合并等过 35 ms 保护窗口后，按 Esc 能正常关闭面板',
+    closedAfterIme.closed,
+    JSON.stringify(closedAfterIme),
+  );
+
+  // 鼠标左键点击结果行也能打开（新标签页）并关闭面板；点遮罩也能关闭面板。
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__search') ?? null`);
+  await waitForSearchPanel(cdp, sessionId, (current) => current.open && current.focusedInput, 2_000);
+  await cdp.send('Input.insertText', { text: EXPECTED_SEARCH_QUERY }, sessionId);
+  const clickReady = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (current) => current.results.length === EXPECTED_SEARCH_RESULTS.length,
+    2_000,
+  );
+  const beforeClickOpen = await pageTargetIds(cdp);
+  const middleClicked = await clickExpression(cdp, sessionId, `document.querySelector('.search-result') ?? null`, 'middle');
+  const middleTarget = await waitForNewTarget(beforeClickOpen, EXPECTED_SEARCH_RESULTS[0]?.url ?? '', 2_000);
+  const afterMiddle = await readSearchPanel(cdp, sessionId);
+  checks.add(
+    `中键点击第一条结果后台打开「${EXPECTED_SEARCH_RESULTS[0]?.title ?? '?'}」（出现新标签页目标）且面板不关`,
+    clickReady.ok && middleClicked && middleTarget.ok && afterMiddle?.open === true,
+    JSON.stringify({ middleClicked, middleTarget, panelOpen: afterMiddle?.open }),
+  );
+
+  const beforeRowClick = await pageTargetIds(cdp);
+  const rowClicked = await clickExpression(cdp, sessionId, `document.querySelector('.search-result') ?? null`);
+  const clickTarget = await waitForNewTarget(beforeRowClick, EXPECTED_SEARCH_RESULTS[0]?.url ?? '', 2_000);
+  const closedAfterClick = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add(
+    `鼠标点击第一条结果打开「${EXPECTED_SEARCH_RESULTS[0]?.title ?? '?'}」并关闭面板`,
+    clickReady.ok && rowClicked && clickTarget.ok && closedAfterClick.closed,
+    JSON.stringify({ rowClicked, clickTarget, closedAfterClick }),
+  );
+  await cdp.send('Target.activateTarget', { targetId });
+  await cdp.send('Page.bringToFront', {}, sessionId);
+
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__search') ?? null`);
+  const openedForBackdrop = await waitForSearchPanel(cdp, sessionId, (current) => current.open, 2_000);
+  await cdp.send('Input.insertText', { text: EXPECTED_SEARCH_NO_MATCH_QUERY }, sessionId);
+  const noMatch = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (current) => current.results.length === 0 && current.status === EXPECTED_SEARCH_STATUS.empty,
+    2_000,
+  );
+  checks.add(
+    `输入不存在的查询后没有结果，状态栏显示「${EXPECTED_SEARCH_STATUS.empty}」`,
+    noMatch.ok && noMatch.probe?.activeDescendant === null,
+    JSON.stringify({ status: noMatch.probe?.status, results: noMatch.probe?.results.length }),
+  );
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 8, y: 8 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 8, y: 8, button: 'left', buttons: 1, clickCount: 1 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 8, y: 8, button: 'left', buttons: 0, clickCount: 1 }, sessionId);
+  const closedByBackdrop = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add(
+    '点击遮罩关闭搜索面板',
+    openedForBackdrop.ok && closedByBackdrop.closed,
+    JSON.stringify({ opened: openedForBackdrop.ok, closedByBackdrop }),
   );
 }
 

@@ -109,3 +109,11 @@ export function folderGroups(snapshot: BookmarkSnapshot, folderId: string): read
 export function isEmptyFolder(folder: SnapshotFolder): boolean {
   return folder.bookmarkIds.length === 0 && folder.childFolderIds.length === 0;
 }
+
+/** 文件夹的完整路径（根到自身，用 ` / ` 连接显示名），用于搜索结果行上的所在文件夹路径标签。 */
+export function folderPath(snapshot: BookmarkSnapshot, folderId: string): string {
+  return snapshot
+    .ancestors(folderId)
+    .map((folder) => folder.displayName)
+    .join(' / ');
+}

@@ -228,6 +228,58 @@ body {
   outline-offset: 2px;
 }
 
+/* 搜索入口：图标 + 占位文案 + `/<kbd>`，点击打开搜索面板。 */
+.toolbar__search {
+  flex: 0 1 420px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, CanvasText 3%, Canvas);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolbar__search:hover {
+  background: color-mix(in srgb, CanvasText 7%, Canvas);
+}
+
+.toolbar__search:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: 2px;
+}
+
+.toolbar__search-icon {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.toolbar__search-placeholder {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.toolbar__search-key {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.75rem;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
 /* ---------- 主视图头部 ---------- */
 
 .folder-header {
@@ -479,12 +531,22 @@ body {
   height: 32px;
 }
 
-.card__favicon {
+.search-result__favicon,
+.search-result__avatar,
+.search-result__generic {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+}
+
+.card__favicon,
+.search-result__favicon {
   border-radius: 6px;
   object-fit: contain;
 }
 
-.card__generic {
+.card__generic,
+.search-result__generic {
   display: grid;
   place-items: center;
   border-radius: 8px;
@@ -493,7 +555,8 @@ body {
 }
 
 /* 首字母占位：色相由主机名哈希选档（data-hue 0..7），深浅主题各取一组可读的底色与字色。 */
-.card__avatar {
+.card__avatar,
+.search-result__avatar {
   display: grid;
   place-items: center;
   border-radius: 8px;
@@ -504,35 +567,39 @@ body {
   color: light-dark(hsl(var(--avatar-hue) 65% 28%), hsl(var(--avatar-hue) 75% 80%));
 }
 
-.card__avatar[data-hue='0'] {
+.search-result__avatar {
+  font-size: 0.8125rem;
+}
+
+:is(.card__avatar, .search-result__avatar)[data-hue='0'] {
   --avatar-hue: 8;
 }
 
-.card__avatar[data-hue='1'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='1'] {
   --avatar-hue: 32;
 }
 
-.card__avatar[data-hue='2'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='2'] {
   --avatar-hue: 50;
 }
 
-.card__avatar[data-hue='3'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='3'] {
   --avatar-hue: 145;
 }
 
-.card__avatar[data-hue='4'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='4'] {
   --avatar-hue: 190;
 }
 
-.card__avatar[data-hue='5'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='5'] {
   --avatar-hue: 215;
 }
 
-.card__avatar[data-hue='6'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='6'] {
   --avatar-hue: 270;
 }
 
-.card__avatar[data-hue='7'] {
+:is(.card__avatar, .search-result__avatar)[data-hue='7'] {
   --avatar-hue: 335;
 }
 
@@ -614,6 +681,173 @@ body {
   margin-bottom: 8px;
   border-radius: 8px;
   background: color-mix(in srgb, CanvasText 8%, transparent);
+}
+
+/* ---------- 搜索面板 ---------- */
+
+.search-panel {
+  position: fixed;
+  top: 12vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(680px, calc(100vw - 32px));
+  max-height: 70vh;
+  margin: 0;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+  border-radius: 12px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 28%);
+  overflow: hidden;
+}
+
+.search-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-panel::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.search-panel__input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+}
+
+.search-panel__input-row:focus-within {
+  box-shadow: inset 0 -2px 0 Highlight;
+}
+
+.search-panel__input-icon {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.search-panel__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.search-panel__input::placeholder {
+  color: color-mix(in srgb, CanvasText 55%, transparent);
+}
+
+.search-panel__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.search-result:hover {
+  background: color-mix(in srgb, CanvasText 5%, transparent);
+}
+
+.search-result--selected {
+  background: color-mix(in srgb, Highlight 16%, Canvas);
+}
+
+.search-result--selected:hover {
+  background: color-mix(in srgb, Highlight 20%, Canvas);
+}
+
+.search-result--disabled {
+  cursor: not-allowed;
+}
+
+.search-result--disabled .search-result__title {
+  color: color-mix(in srgb, CanvasText 68%, transparent);
+}
+
+.search-result__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-result__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result__host {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.search-result__path {
+  flex: 0 1 auto;
+  max-width: 40%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, CanvasText 7%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.search-panel__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, CanvasText 65%, transparent);
+}
+
+.search-panel__status-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-panel__hints {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: color-mix(in srgb, CanvasText 55%, transparent);
 }
 
 /* ---------- 瞬时提示 ---------- */

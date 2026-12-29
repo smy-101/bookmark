@@ -272,6 +272,39 @@ export const SMOKE_CREATED_CARD: ExpectedCard = {
  */
 export const FAVICON_PROBE_PAGE_URL = 'https://bookmark-newtab.invalid/';
 
+/** 票 05 冒烟：工具栏搜索入口的占位文案（spec「界面结构：工具栏」）。 */
+export const EXPECTED_SEARCH_PLACEHOLDER = '搜索书签、拼音、域名…';
+
+/** 票 05 冒烟：搜索查询（同时命中标题前缀与标题包含，用来验证相关性排序）。 */
+export const EXPECTED_SEARCH_QUERY = 'git';
+
+/** 票 05 冒烟：一个在夹具里不可能命中的查询，用来验证「没有找到」状态。 */
+export const EXPECTED_SEARCH_NO_MATCH_QUERY = 'zzzz-no-match';
+
+export interface ExpectedSearchResult {
+  readonly title: string;
+  readonly host: string;
+  /** 搜索结果行上的所在文件夹路径标签（根到父文件夹，用 ` / ` 连接）。 */
+  readonly path: string;
+  readonly url: string;
+}
+
+/** 票 05 冒烟：查询「git」在整份夹具里的全部命中结果，顺序即相关性排序（GitHub 标题前缀在前，内网 GitLab 标题包含在后）。 */
+export const EXPECTED_SEARCH_RESULTS: readonly ExpectedSearchResult[] = [
+  { title: 'GitHub', host: 'github.com', path: '书签栏 / 工具', url: 'https://github.com/' },
+  { title: '内网 GitLab', host: 'gitlab.internal:8080', path: '书签栏 / 工作', url: 'http://gitlab.internal:8080/' },
+];
+
+/** 票 05 冒烟：搜索面板状态栏文案。 */
+export const EXPECTED_SEARCH_STATUS = {
+  count: `找到 ${EXPECTED_SEARCH_RESULTS.length} 条结果`,
+  empty: '没有找到',
+  truncated: '仅显示前 100 条，请继续输入',
+} as const;
+
+/** 票 05 冒烟：状态栏右侧固定快捷键提示必须包含的按键。 */
+export const EXPECTED_SEARCH_SHORTCUT_KEYS: readonly string[] = ['↑', '↓', 'Enter', 'Ctrl/⌘+Enter', 'Esc'];
+
 // ---------------------------------------------------------------------------
 // 转成 Chrome `Bookmarks` 文件格式（components/bookmarks/browser/bookmark_codec.cc）。
 // ---------------------------------------------------------------------------

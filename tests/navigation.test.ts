@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBookmarkSnapshot } from '~/src/domain/snapshot';
 import type { RawBookmarkNode } from '~/src/domain/raw-tree';
-import { folderChips, folderGroups, isEmptyFolder, sidebarRootFolderIds, sidebarRows } from '~/src/domain/navigation';
+import { folderChips, folderGroups, folderPath, isEmptyFolder, sidebarRootFolderIds, sidebarRows } from '~/src/domain/navigation';
 
 /**
  * 一棵多级书签树：书签栏有直属书签和两个子文件夹，「工具」下还有「前端」，「前端」下还有「深度」；
@@ -171,5 +171,13 @@ describe('主视图的分组', () => {
     if (bar === undefined || child === undefined) throw new Error('夹具缺文件夹');
     expect(isEmptyFolder(child)).toBe(true);
     expect(isEmptyFolder(bar)).toBe(false);
+  });
+});
+
+describe('文件夹路径', () => {
+  it('从根到自身的显示名用 ` / ` 连接，够搜索结果行上的路径标签用', () => {
+    expect(folderPath(snapshot, '1')).toBe('书签栏');
+    expect(folderPath(snapshot, '14')).toBe('书签栏 / 工具 / 前端');
+    expect(folderPath(snapshot, 'missing')).toBe('');
   });
 });
