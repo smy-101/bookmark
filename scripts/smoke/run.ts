@@ -369,6 +369,25 @@ async function waitForPage(
   }
 }
 
+/** 反复求值一个页面表达式，直到满足条件或超时；返回最后看到的值（超时时供诊断）。 */
+async function waitForExpression<T>(
+  cdp: CdpClient,
+  sessionId: string,
+  expression: string,
+  predicate: (value: T) => boolean,
+  timeoutMs: number,
+): Promise<{ value: T | undefined; elapsedMs: number; ok: boolean }> {
+  const startedAt = Date.now();
+  let value: T | undefined;
+  for (;;) {
+    value = await evaluate<T>(cdp, sessionId, expression);
+    const ok = value !== undefined && predicate(value);
+    const elapsedMs = Date.now() - startedAt;
+    if (ok || elapsedMs >= timeoutMs) return { value, elapsedMs, ok };
+    await sleep(50);
+  }
+}
+
 async function screenshot(cdp: CdpClient, sessionId: string, fileName: string): Promise<void> {
   await mkdir(SHOTS_DIR, { recursive: true });
   const { data } = await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, sessionId);
@@ -432,8 +451,7 @@ async function assertFixtureLoaded(cdp: CdpClient, sessionId: string, checks: Ch
   );
 }
 
-function assertQuietPage(events: PageEvents, checks: Checks): void {
-  checks.add('无控制台错误', events.consoleErrors.length === 0, events.consoleErrors.join(' | '));
+function assertQuietPage(events: PageEvents, checks: Checks): void {  checks.add('无控制台错误', events.consoleErrors.length === 0, events.consoleErrors.join(' | '));
   checks.add('无未捕获异常', events.exceptions.length === 0, events.exceptions.join(' | '));
   checks.add('无 CSP 违规或其他安全日志错误', events.logErrors.length === 0, events.logErrors.join(' | '));
   const foreign = events.requests.filter(
@@ -491,16 +509,93 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
     loaded === undefined ? '10 秒内没有完成' : undefined,
   );
   await sleep(300); // 让迟到的控制台与网络事件到齐
-  await screenshot(cdp, sessionId, 'newtab.png');
 
   const state = loaded ?? page;
   checks.add(`document.title 是「${PAGE_TITLE}」`, state.title === PAGE_TITLE, state.title || undefined);
-  checks.add(`页面显示占位标题 <h1>${PAGE_TITLE}</h1>`, state.h1 === PAGE_TITLE, state.h1 ?? '(没有 h1)');
+  // Edge 把根文件夹叫「收藏夹栏」，界面应显示简体中文默认名「书签栏」。
+  checks.add('主视图标题是当前文件夹「书签栏」', state.h1 === '书签栏', state.h1 ?? '(没有 h1)');
   checks.add('界面语言是 zh-CN', state.lang === 'zh-CN', state.lang);
 
   await assertRuntimeManifest(cdp, sessionId, checks, fileSignature);
   await assertFixtureLoaded(cdp, sessionId, checks);
+  await assertDirectBookmarks(cdp, sessionId, checks);
+  await assertLiveFollow(cdp, sessionId, checks);
+  await screenshot(cdp, sessionId, 'newtab.png');
   assertQuietPage(collector.events, checks);
+}
+
+// ---------------------------------------------------------------------------
+// 票 02：直属书签列表与实时跟随
+// ---------------------------------------------------------------------------
+
+interface RowProbe {
+  title: string;
+  host: string;
+}
+
+const ROWS_EXPRESSION = `Array.from(document.querySelectorAll('ul[role="list"] > li')).map((li) => ({
+  title: li.querySelector('.row__title')?.textContent ?? '',
+  host: li.querySelector('.row__host')?.textContent ?? '',
+}))`;
+
+const sameRows = (actual: RowProbe[] | undefined, expected: ReadonlyArray<readonly [string, string]>): boolean =>
+  actual !== undefined &&
+  actual.length === expected.length &&
+  actual.every((row, i) => {
+    const pair = expected[i];
+    return pair !== undefined && row.title === pair[0] && row.host === pair[1];
+  });
+
+/** 夹具书签栏的直属书签：标题（Chrome 顺序）与显示域名。域名独立写死，不从被测代码算。 */
+const BAR_ROWS: ReadonlyArray<readonly [string, string]> = [
+  ['小红书', 'xiaohongshu.com'],
+  ['哔哩哔哩', 'bilibili.com'],
+  ['腾讯云 API 文档', 'cloud.tencent.com'],
+];
+const CREATED_ROW: readonly [string, string] = ['冒烟新增', 'smoke.example'];
+
+async function assertDirectBookmarks(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 02 直属书签列表]');
+  const rows = asArray(await evaluate<unknown>(cdp, sessionId, ROWS_EXPRESSION)).map((row) => {
+    const record = asRecord(row);
+    return { title: asString(record?.['title']) ?? '', host: asString(record?.['host']) ?? '' };
+  });
+  checks.add(
+    `列表条数等于书签栏直属书签数（${BAR_ROWS.length}），顺序与 Chrome 一致，域名正确`,
+    sameRows(rows, BAR_ROWS),
+    JSON.stringify(rows),
+  );
+}
+
+/** 在页面上下文里用 chrome.bookmarks 增删一条书签（测试代码，不是扩展代码），断言页面 1 秒内跟随。 */
+async function assertLiveFollow(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 02 实时跟随]');
+  const CREATE_EXPRESSION = `(async () => {
+    const [root] = await chrome.bookmarks.getTree();
+    const bar = root.children[0];
+    const node = await chrome.bookmarks.create({ parentId: bar.id, title: '冒烟新增', url: 'https://smoke.example/' });
+    return node.id;
+  })()`;
+  const createdId = await evaluate<string>(cdp, sessionId, CREATE_EXPRESSION);
+  checks.add('通过 CDP 在页面上下文新建了一条书签', typeof createdId === 'string' && createdId !== '', String(createdId));
+
+  const withCreated: ReadonlyArray<readonly [string, string]> = [...BAR_ROWS, CREATED_ROW];
+  const afterCreate = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, withCreated), 1_000);
+  checks.add(
+    `新建后页面在 1 秒内跟随（实测 ${afterCreate.elapsedMs} ms）`,
+    afterCreate.ok,
+    JSON.stringify(afterCreate.value),
+  );
+  await screenshot(cdp, sessionId, 'newtab-after-create.png');
+
+  const removeExpression = `chrome.bookmarks.remove(${JSON.stringify(createdId ?? '')})`;
+  await evaluate<unknown>(cdp, sessionId, removeExpression).catch(() => undefined);
+  const afterRemove = await waitForExpression<RowProbe[]>(cdp, sessionId, ROWS_EXPRESSION, (rows) => sameRows(rows, BAR_ROWS), 1_000);
+  checks.add(
+    `删除后页面在 1 秒内跟随（实测 ${afterRemove.elapsedMs} ms）`,
+    afterRemove.ok,
+    JSON.stringify(afterRemove.value),
+  );
 }
 
 // ---------------------------------------------------------------------------

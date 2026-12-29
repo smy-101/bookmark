@@ -11,15 +11,92 @@
 body {
   margin: 0;
   min-height: 100vh;
-  display: grid;
-  place-items: center;
   background: Canvas;
   color: CanvasText;
 }
 
+.page {
+  max-width: 1760px;
+  margin: 0 auto;
+  padding: 32px 40px;
+}
+
 h1 {
-  margin: 0;
-  font-size: 1.5rem;
+  margin: 0 0 16px;
+  font-size: 1.375rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.row:hover {
+  background: color-mix(in srgb, CanvasText 7%, transparent);
+}
+
+.row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row__host {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+}
+
+.empty {
+  margin: 64px 0;
+  text-align: center;
+  color: color-mix(in srgb, CanvasText 70%, transparent);
+}
+
+.error {
+  margin: 16px 0;
+  padding: 16px 20px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+}
+
+.error__title {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.error__detail {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: color-mix(in srgb, CanvasText 70%, transparent);
+}
+
+.error__retry {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.skeleton__row {
+  height: 40px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, CanvasText 8%, transparent);
 }
