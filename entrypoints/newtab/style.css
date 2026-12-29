@@ -1,5 +1,37 @@
-:root {
-  color-scheme: light dark;
+/*
+ * 浅色 / 深色两套 CSS 变量（spec「偏好与首帧」「界面结构」）。
+ * 根元素的 data-theme 由首帧脚本与 React 一起写到 light / dark，color-scheme 同步切换。
+ */
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-sidebar: #f6f8fa;
+  --bg-subtle: #f1f3f5;
+  --bg-hover: #e9edf1;
+  --fg: #1f2328;
+  --fg-secondary: #4b5563;
+  --fg-muted: #5f6b7a;
+  --fg-placeholder: #5f6b7a;
+  --fg-faint: #8c959f;
+  --border: #d0d7de;
+  --border-subtle: #e4e8ed;
+  --border-strong: #b8c0c9;
+  --accent: #0969da;
+  --accent-bg: #e3efff;
+  --focus: #0969da;
+  --card-bg: #ffffff;
+  --card-bg-hover: #f6f8fa;
+  --disabled-fg: #57606a;
+  --shadow: rgb(15 23 42 / 18%);
+  --backdrop: rgb(15 23 42 / 32%);
+  --toast-bg: #1f2328;
+  --toast-fg: #ffffff;
+  --avatar-bg-s: 75%;
+  --avatar-bg-l: 90%;
+  --avatar-fg-s: 65%;
+  --avatar-fg-l: 28%;
   font-family:
     system-ui,
     -apple-system,
@@ -8,11 +40,42 @@
     sans-serif;
 }
 
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #15171a;
+  --bg-elevated: #1b1e22;
+  --bg-sidebar: #1b1e22;
+  --bg-subtle: #23272d;
+  --bg-hover: #2a2f36;
+  --fg: #e6edf3;
+  --fg-secondary: #b7c0ca;
+  --fg-muted: #9aa5b1;
+  --fg-placeholder: #8b95a1;
+  --fg-faint: #6e7781;
+  --border: #363c45;
+  --border-subtle: #2b3038;
+  --border-strong: #4a5260;
+  --accent: #6cb6ff;
+  --accent-bg: #203247;
+  --focus: #6cb6ff;
+  --card-bg: #1c1f24;
+  --card-bg-hover: #242930;
+  --disabled-fg: #a5aeb8;
+  --shadow: rgb(0 0 0 / 45%);
+  --backdrop: rgb(0 0 0 / 55%);
+  --toast-bg: #e6edf3;
+  --toast-fg: #15171a;
+  --avatar-bg-s: 35%;
+  --avatar-bg-l: 30%;
+  --avatar-fg-s: 75%;
+  --avatar-fg-l: 80%;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
-  background: Canvas;
-  color: CanvasText;
+  background: var(--bg);
+  color: var(--fg);
 }
 
 /* 页面布局：左侧栏 + 右主区域（工具栏 + 内容区）。 */
@@ -51,8 +114,8 @@ body {
   position: sticky;
   top: 0;
   overflow: hidden;
-  border-right: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
-  background: color-mix(in srgb, CanvasText 2%, Canvas);
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-sidebar);
 }
 
 /* 收起：整块 inert 且不占位，主视图占满。 */
@@ -126,16 +189,16 @@ body {
 }
 
 .tree-row:hover {
-  background: color-mix(in srgb, CanvasText 7%, transparent);
+  background: var(--bg-hover);
 }
 
 .tree-row:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
 .tree-row--current {
-  background: color-mix(in srgb, Highlight 18%, Canvas);
+  background: var(--accent-bg);
   font-weight: 600;
 }
 
@@ -149,12 +212,12 @@ body {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
   cursor: pointer;
 }
 
 .tree-row__toggle:hover {
-  background: color-mix(in srgb, CanvasText 10%, transparent);
+  background: var(--bg-hover);
 }
 
 .tree-row__toggle--empty {
@@ -174,7 +237,7 @@ body {
   flex: 0 0 auto;
   width: 15px;
   height: 15px;
-  color: color-mix(in srgb, CanvasText 65%, transparent);
+  color: var(--fg-secondary);
 }
 
 .tree-row__name {
@@ -202,8 +265,8 @@ body {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: Canvas;
-  border-bottom: 1px solid color-mix(in srgb, CanvasText 8%, transparent);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .toolbar__button {
@@ -220,11 +283,11 @@ body {
 }
 
 .toolbar__button:hover {
-  background: color-mix(in srgb, CanvasText 8%, transparent);
+  background: var(--bg-hover);
 }
 
 .toolbar__button:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -237,9 +300,9 @@ body {
   min-width: 0;
   height: 34px;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: color-mix(in srgb, CanvasText 3%, Canvas);
+  background: var(--bg-subtle);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -247,17 +310,17 @@ body {
 }
 
 .toolbar__search:hover {
-  background: color-mix(in srgb, CanvasText 7%, Canvas);
+  background: var(--bg-hover);
 }
 
 .toolbar__search:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .toolbar__search-icon {
   flex: 0 0 auto;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 .toolbar__search-placeholder {
@@ -267,17 +330,118 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.875rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 .toolbar__search-key {
   flex: 0 0 auto;
   padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+  border: 1px solid var(--border);
   border-radius: 4px;
   font: inherit;
   font-size: 0.75rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
+}
+
+.toolbar__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 视图切换：两个带 aria-pressed 的按钮放在一个分段控件里。 */
+.toolbar__views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.toolbar__view-option {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  color: var(--fg-muted);
+}
+
+.toolbar__view-option:hover {
+  background: var(--bg-hover);
+}
+
+.toolbar__view-option--active,
+.toolbar__view-option--active:hover {
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+/* 外观按钮与主题小菜单。 */
+.appearance {
+  position: relative;
+}
+
+.appearance-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  min-width: 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.appearance-menu__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.appearance-menu__option:hover {
+  background: var(--bg-hover);
+}
+
+.appearance-menu__option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.appearance-menu__option--active {
+  background: var(--accent-bg);
+  font-weight: 600;
+}
+
+.appearance-menu__check {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.appearance-menu__label {
+  min-width: 0;
 }
 
 /* ---------- 主视图头部 ---------- */
@@ -297,7 +461,7 @@ body {
   flex: 0 0 auto;
   width: 20px;
   height: 20px;
-  color: color-mix(in srgb, CanvasText 70%, transparent);
+  color: var(--fg-secondary);
 }
 
 .folder-header h1 {
@@ -318,7 +482,7 @@ body {
   padding: 0;
   list-style: none;
   font-size: 0.8125rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 .breadcrumbs__item {
@@ -330,7 +494,7 @@ body {
 .breadcrumbs__item + .breadcrumbs__item::before {
   content: '/';
   margin: 0 6px;
-  color: color-mix(in srgb, CanvasText 35%, transparent);
+  color: var(--fg-faint);
 }
 
 .breadcrumbs__link {
@@ -344,17 +508,17 @@ body {
 }
 
 .breadcrumbs__link:hover {
-  color: CanvasText;
+  color: var(--fg);
   text-decoration: underline;
 }
 
 .breadcrumbs__link:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .breadcrumbs__current {
-  color: CanvasText;
+  color: var(--fg);
 }
 
 /* ---------- 分组 ---------- */
@@ -377,7 +541,7 @@ body {
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
-  color: color-mix(in srgb, CanvasText 65%, transparent);
+  color: var(--fg-secondary);
 }
 
 .group__title {
@@ -393,9 +557,9 @@ body {
   flex: 0 0 auto;
   padding: 1px 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, CanvasText 8%, transparent);
+  background: var(--bg-subtle);
   font-size: 0.75rem;
-  color: color-mix(in srgb, CanvasText 65%, transparent);
+  color: var(--fg-muted);
 }
 
 .group__toggle {
@@ -408,16 +572,16 @@ body {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: color-mix(in srgb, CanvasText 65%, transparent);
+  color: var(--fg-muted);
   cursor: pointer;
 }
 
 .group__toggle:hover {
-  background: color-mix(in srgb, CanvasText 8%, transparent);
+  background: var(--bg-hover);
 }
 
 .group__toggle:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -436,7 +600,7 @@ body {
   min-width: 0;
   max-width: 100%;
   padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
   color: inherit;
@@ -446,11 +610,11 @@ body {
 }
 
 .chip:hover {
-  background: color-mix(in srgb, CanvasText 7%, transparent);
+  background: var(--bg-hover);
 }
 
 .chip:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -458,7 +622,7 @@ body {
   flex: 0 0 auto;
   width: 14px;
   height: 14px;
-  color: color-mix(in srgb, CanvasText 65%, transparent);
+  color: var(--fg-secondary);
 }
 
 .chip__name {
@@ -470,12 +634,12 @@ body {
 .chip__count {
   flex: 0 0 auto;
   font-size: 0.75rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
-/* ---------- 卡片网格 ---------- */
+/* ---------- 卡片网格与列表 ---------- */
 
-/* 卡片网格：最小 300px 自适应（内容区最大宽 1760px，自然得到 3 到 6 列）。 */
+/* 卡片网格：最小 300px 自适应（内容区最大宽 1760px，自然得到 3 到 4 列）。 */
 .cards {
   margin: 0;
   padding: 0;
@@ -485,26 +649,38 @@ body {
   gap: 12px;
 }
 
+/* 列表视图：单行紧凑排列，一列一个卡片，图标 / 标题 / 域名都不丢。 */
+.groups--list .cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.groups--list .card__body {
+  padding: 8px 12px;
+}
+
 .card {
   min-width: 0;
-  border: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: color-mix(in srgb, CanvasText 3%, Canvas);
+  background: var(--card-bg);
 }
 
 .card:not(.card--disabled):hover {
-  background: color-mix(in srgb, CanvasText 8%, Canvas);
+  background: var(--card-bg-hover);
 }
 
 /* 不可打开书签：禁用样式（不可点击、不可聚焦），文字压低但不靠整体透明度，保持可读。 */
 .card--disabled {
   cursor: not-allowed;
   border-style: dashed;
+  border-color: var(--border-strong);
   background: transparent;
 }
 
 .card--disabled .card__title {
-  color: color-mix(in srgb, CanvasText 68%, transparent);
+  color: var(--disabled-fg);
 }
 
 .card__body {
@@ -519,7 +695,7 @@ body {
 }
 
 .card__body:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -550,8 +726,8 @@ body {
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: color-mix(in srgb, CanvasText 8%, transparent);
-  color: color-mix(in srgb, CanvasText 55%, transparent);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
 }
 
 /* 首字母占位：色相由主机名哈希选档（data-hue 0..7），深浅主题各取一组可读的底色与字色。 */
@@ -563,8 +739,8 @@ body {
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1;
-  background: light-dark(hsl(var(--avatar-hue) 75% 90%), hsl(var(--avatar-hue) 35% 30%));
-  color: light-dark(hsl(var(--avatar-hue) 65% 28%), hsl(var(--avatar-hue) 75% 80%));
+  background: hsl(var(--avatar-hue) var(--avatar-bg-s) var(--avatar-bg-l));
+  color: hsl(var(--avatar-hue) var(--avatar-fg-s) var(--avatar-fg-l));
 }
 
 .search-result__avatar {
@@ -612,6 +788,7 @@ body {
 }
 
 .card__title {
+  color: var(--fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -622,7 +799,7 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.8125rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 /* 只给辅助技术读的文字（如不可打开书签的原因）。 */
@@ -641,7 +818,7 @@ body {
 .empty {
   margin: 64px 0;
   text-align: center;
-  color: color-mix(in srgb, CanvasText 70%, transparent);
+  color: var(--fg-secondary);
 }
 
 .empty--folder {
@@ -652,7 +829,7 @@ body {
   margin: 16px 0;
   padding: 16px 20px;
   border-radius: 8px;
-  border: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+  border: 1px solid var(--border);
 }
 
 .error__title {
@@ -663,24 +840,33 @@ body {
 .error__detail {
   margin: 0 0 12px;
   font-size: 0.875rem;
-  color: color-mix(in srgb, CanvasText 70%, transparent);
+  color: var(--fg-muted);
 }
 
 .error__retry {
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border: 1px solid var(--border-strong);
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
+.error__retry:hover {
+  background: var(--bg-hover);
+}
+
+.error__retry:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .skeleton__row {
   height: 40px;
   margin-bottom: 8px;
   border-radius: 8px;
-  background: color-mix(in srgb, CanvasText 8%, transparent);
+  background: var(--bg-subtle);
 }
 
 /* ---------- 搜索面板 ---------- */
@@ -694,11 +880,11 @@ body {
   max-height: 70vh;
   margin: 0;
   padding: 0;
-  border: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: Canvas;
-  color: CanvasText;
-  box-shadow: 0 18px 48px rgb(0 0 0 / 28%);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: 0 18px 48px var(--shadow);
   overflow: hidden;
 }
 
@@ -708,7 +894,7 @@ body {
 }
 
 .search-panel::backdrop {
-  background: rgb(0 0 0 / 35%);
+  background: var(--backdrop);
 }
 
 .search-panel__input-row {
@@ -716,16 +902,16 @@ body {
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
-  border-bottom: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .search-panel__input-row:focus-within {
-  box-shadow: inset 0 -2px 0 Highlight;
+  box-shadow: inset 0 -2px 0 var(--focus);
 }
 
 .search-panel__input-icon {
   flex: 0 0 auto;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 .search-panel__input {
@@ -740,7 +926,7 @@ body {
 }
 
 .search-panel__input::placeholder {
-  color: color-mix(in srgb, CanvasText 55%, transparent);
+  color: var(--fg-placeholder);
 }
 
 .search-panel__body {
@@ -770,15 +956,15 @@ body {
 }
 
 .search-result:hover {
-  background: color-mix(in srgb, CanvasText 5%, transparent);
+  background: var(--bg-hover);
 }
 
 .search-result--selected {
-  background: color-mix(in srgb, Highlight 16%, Canvas);
+  background: var(--accent-bg);
 }
 
 .search-result--selected:hover {
-  background: color-mix(in srgb, Highlight 20%, Canvas);
+  background: var(--accent-bg);
 }
 
 .search-result--disabled {
@@ -786,7 +972,7 @@ body {
 }
 
 .search-result--disabled .search-result__title {
-  color: color-mix(in srgb, CanvasText 68%, transparent);
+  color: var(--disabled-fg);
 }
 
 .search-result__text {
@@ -808,7 +994,7 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.8125rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 .search-result__path {
@@ -816,12 +1002,12 @@ body {
   max-width: 40%;
   padding: 2px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, CanvasText 7%, transparent);
+  background: var(--bg-subtle);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.75rem;
-  color: color-mix(in srgb, CanvasText 60%, transparent);
+  color: var(--fg-muted);
 }
 
 .search-panel__status {
@@ -830,9 +1016,9 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 16px;
-  border-top: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+  border-top: 1px solid var(--border-subtle);
   font-size: 0.8125rem;
-  color: color-mix(in srgb, CanvasText 65%, transparent);
+  color: var(--fg-muted);
 }
 
 .search-panel__status-text {
@@ -847,7 +1033,7 @@ body {
   flex: 0 0 auto;
   white-space: nowrap;
   font-size: 0.75rem;
-  color: color-mix(in srgb, CanvasText 55%, transparent);
+  color: var(--fg-muted);
 }
 
 /* ---------- 瞬时提示 ---------- */
@@ -859,9 +1045,9 @@ body {
   transform: translateX(-50%);
   padding: 10px 18px;
   border-radius: 8px;
-  background: light-dark(#1f2328, #f0f3f6);
-  color: light-dark(#ffffff, #1f2328);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  box-shadow: 0 4px 16px var(--shadow);
   font-size: 0.875rem;
   z-index: 10;
 }

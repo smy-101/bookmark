@@ -28,6 +28,7 @@ import {
   EXPECTED_PINYIN_LOADING_TEXT,
   EXPECTED_PINYIN_QUERIES,
   EXPECTED_PINYIN_RESULT,
+  EXPECTED_PREFERENCES_KEY,
   EXPECTED_SEARCH_NO_MATCH_QUERY,
   EXPECTED_SEARCH_PLACEHOLDER,
   EXPECTED_SEARCH_QUERY,
@@ -35,6 +36,8 @@ import {
   EXPECTED_SEARCH_SHORTCUT_KEYS,
   EXPECTED_SEARCH_STATUS,
   EXPECTED_SIDEBAR_ROOTS,
+  EXPECTED_THEME_CACHE_KEY,
+  EXPECTED_THEME_OPTIONS,
   EXPECTED_TOOLS_GROUPS,
   EXPECTED_TOOLS_SIDEBAR_ROWS,
   FAVICON_PROBE_PAGE_URL,
@@ -328,6 +331,52 @@ async function assertPinyinChunkBuild(checks: Checks): Promise<readonly string[]
     `字节数=${chunkCode.length}，命中标记=${PINYIN_PRO_MARKERS.filter((marker) => chunkCode.includes(marker)).join(' / ')}`,
   );
   return pinyinChunks;
+}
+
+// ---------------------------------------------------------------------------
+// 票 07：首帧主题脚本构建产物
+// ---------------------------------------------------------------------------
+
+/** 票 07：首帧主题脚本必须是扩展包内的外部同步脚本（CSP 禁止内联），并且排在入口模块脚本之前。 */
+async function assertThemeScriptBuild(checks: Checks): Promise<void> {
+  console.log('\n[票 07 首帧主题脚本构建产物]');
+  const html = await readExtFile('newtab.html');
+  const headEnd = html.indexOf('</head>');
+  const themeTag = /<script\b[^>]*\bsrc="\/theme\.js"[^>]*><\/script>/.exec(html);
+  const entryModule = /<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/.exec(html);
+  const inlineScripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].filter(
+    (match) => (match[1] ?? '').trim() !== '',
+  );
+  const themeIsSync = themeTag !== null && !/\btype="module"/.test(themeTag[0]);
+  checks.add(
+    '首帧主题脚本是外部同步脚本 /theme.js（非 module、无内联脚本），位于 <head> 且排在入口模块脚本之前',
+    themeTag !== null &&
+      themeIsSync &&
+      headEnd !== -1 &&
+      themeTag.index < headEnd &&
+      entryModule !== null &&
+      entryModule.index > themeTag.index &&
+      inlineScripts.length === 0,
+    JSON.stringify({
+      themeTag: themeTag?.[0] ?? null,
+      entryModule: entryModule?.[0] ?? null,
+      inlineScripts: inlineScripts.length,
+    }),
+  );
+  const themeCode = await readExtFile('theme.js');
+  checks.add(
+    'theme.js 存在且包含首帧主题逻辑（主题缓存键 / prefers-color-scheme / data-theme 与 color-scheme）',
+    themeCode.length > 0 &&
+      themeCode.includes(EXPECTED_THEME_CACHE_KEY) &&
+      themeCode.includes('prefers-color-scheme') &&
+      themeCode.includes('dataset.theme') &&
+      themeCode.includes('colorScheme'),
+    `字节数=${themeCode.length}`,
+  );
+  checks.add(
+    '首帧主题脚本只读缓存、不碰 chrome.storage.local，也不写 localStorage',
+    !themeCode.includes('chrome.storage') && !themeCode.includes('setItem('),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -643,6 +692,7 @@ async function driveNewtab(
   await assertSidebarNavigation(cdp, sessionId, checks);
   await assertPinyinSearch(cdp, sessionId, checks, pinyinChunks, collector.events);
   await assertSearchPanel(cdp, sessionId, targetId, checks);
+  await assertThemeViewPreferences(cdp, sessionId, checks);
   assertQuietPage(collector.events, checks);
 }
 
@@ -2382,6 +2432,732 @@ async function assertPinyinSearch(
 }
 
 // ---------------------------------------------------------------------------
+// 票 07：主题、视图与偏好
+// ---------------------------------------------------------------------------
+
+const BRACKET_KEY: KeySpec = { key: '[', code: 'BracketLeft', windowsVirtualKeyCode: 219 };
+
+const THEME_PROBE_EXPRESSION = `(() => {
+  const root = document.documentElement;
+  const rootStyle = getComputedStyle(root);
+  const bodyStyle = getComputedStyle(document.body);
+  return {
+    dataTheme: root.getAttribute('data-theme') ?? '',
+    inlineColorScheme: root.style.colorScheme ?? '',
+    computedColorScheme: rootStyle.colorScheme ?? '',
+    bodyBackground: bodyStyle.backgroundColor ?? '',
+    bodyColor: bodyStyle.color ?? '',
+    bgVariable: rootStyle.getPropertyValue('--bg').trim(),
+    fgVariable: rootStyle.getPropertyValue('--fg').trim(),
+  };
+})()`;
+
+interface ThemeProbe {
+  readonly dataTheme: string;
+  readonly inlineColorScheme: string;
+  readonly computedColorScheme: string;
+  readonly bodyBackground: string;
+  readonly bodyColor: string;
+  readonly bgVariable: string;
+  readonly fgVariable: string;
+}
+
+function asThemeProbe(value: unknown): ThemeProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    dataTheme: asString(record['dataTheme']) ?? '',
+    inlineColorScheme: asString(record['inlineColorScheme']) ?? '',
+    computedColorScheme: asString(record['computedColorScheme']) ?? '',
+    bodyBackground: asString(record['bodyBackground']) ?? '',
+    bodyColor: asString(record['bodyColor']) ?? '',
+    bgVariable: asString(record['bgVariable']) ?? '',
+    fgVariable: asString(record['fgVariable']) ?? '',
+  };
+}
+
+const APPEARANCE_MENU_EXPRESSION = `(() => {
+  const trigger = document.querySelector('.toolbar__appearance');
+  const menu = document.querySelector('.appearance-menu');
+  return {
+    hasTrigger: trigger !== null,
+    triggerLabel: trigger?.getAttribute('aria-label') ?? '',
+    triggerHaspopup: trigger?.getAttribute('aria-haspopup') ?? '',
+    triggerExpanded: trigger?.getAttribute('aria-expanded') ?? '',
+    open: menu !== null,
+    menuRole: menu?.getAttribute('role') ?? '',
+    options: Array.from(document.querySelectorAll('.appearance-menu [role="menuitemradio"]')).map((option) => ({
+      value: option.getAttribute('data-theme-value') ?? '',
+      label: option.querySelector('.appearance-menu__label')?.textContent ?? '',
+      checked: option.getAttribute('aria-checked') === 'true',
+      active: option.classList.contains('appearance-menu__option--active'),
+    })),
+  };
+})()`;
+
+interface MenuOptionProbe {
+  readonly value: string;
+  readonly label: string;
+  readonly checked: boolean;
+  readonly active: boolean;
+}
+
+interface MenuProbe {
+  readonly hasTrigger: boolean;
+  readonly triggerLabel: string;
+  readonly triggerHaspopup: string;
+  readonly triggerExpanded: string;
+  readonly open: boolean;
+  readonly menuRole: string;
+  readonly options: readonly MenuOptionProbe[];
+}
+
+function asMenuProbe(value: unknown): MenuProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    hasTrigger: record['hasTrigger'] === true,
+    triggerLabel: asString(record['triggerLabel']) ?? '',
+    triggerHaspopup: asString(record['triggerHaspopup']) ?? '',
+    triggerExpanded: asString(record['triggerExpanded']) ?? '',
+    open: record['open'] === true,
+    menuRole: asString(record['menuRole']) ?? '',
+    options: asArray(record['options']).flatMap((option) => {
+      const item = asRecord(option);
+      if (item === undefined) return [];
+      return [
+        {
+          value: asString(item['value']) ?? '',
+          label: asString(item['label']) ?? '',
+          checked: item['checked'] === true,
+          active: item['active'] === true,
+        },
+      ];
+    }),
+  };
+}
+
+const VIEW_PROBE_EXPRESSION = `(() => {
+  const app = document.querySelector('.app');
+  const groups = document.querySelector('.groups');
+  const direct = document.querySelector('.group[data-kind="direct"]');
+  const cardList = direct?.querySelector('ul[role="list"]') ?? null;
+  const cards = Array.from(direct?.querySelectorAll('ul[role="list"] > li') ?? []);
+  const firstCard = cards[0] ?? null;
+  const firstBody = firstCard?.querySelector('.card__body') ?? null;
+  return {
+    appView: app?.getAttribute('data-view') ?? '',
+    groupsView: groups?.getAttribute('data-view') ?? '',
+    groupsClass: groups?.className ?? '',
+    listDisplay: cardList ? getComputedStyle(cardList).display : '',
+    cardCount: cards.length,
+    firstTitle: firstCard?.querySelector('.card__title')?.textContent ?? '',
+    firstHost: firstCard?.querySelector('.card__host')?.textContent ?? '',
+    firstPadding: firstBody ? getComputedStyle(firstBody).padding : '',
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    buttons: Array.from(document.querySelectorAll('.toolbar__view-option')).map((button) => ({
+      view: button.getAttribute('data-view') ?? '',
+      pressed: button.getAttribute('aria-pressed') === 'true',
+      label: button.getAttribute('aria-label') ?? '',
+    })),
+  };
+})()`;
+
+interface ViewButtonProbe {
+  readonly view: string;
+  readonly pressed: boolean;
+  readonly label: string;
+}
+
+interface ViewProbe {
+  readonly appView: string;
+  readonly groupsView: string;
+  readonly groupsClass: string;
+  readonly listDisplay: string;
+  readonly cardCount: number;
+  readonly firstTitle: string;
+  readonly firstHost: string;
+  readonly firstPadding: string;
+  readonly overflow: number;
+  readonly buttons: readonly ViewButtonProbe[];
+}
+
+function asViewProbe(value: unknown): ViewProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    appView: asString(record['appView']) ?? '',
+    groupsView: asString(record['groupsView']) ?? '',
+    groupsClass: asString(record['groupsClass']) ?? '',
+    listDisplay: asString(record['listDisplay']) ?? '',
+    cardCount: typeof record['cardCount'] === 'number' ? record['cardCount'] : -1,
+    firstTitle: asString(record['firstTitle']) ?? '',
+    firstHost: asString(record['firstHost']) ?? '',
+    firstPadding: asString(record['firstPadding']) ?? '',
+    overflow: typeof record['overflow'] === 'number' ? record['overflow'] : Number.POSITIVE_INFINITY,
+    buttons: asArray(record['buttons']).flatMap((button) => {
+      const item = asRecord(button);
+      if (item === undefined) return [];
+      return [
+        {
+          view: asString(item['view']) ?? '',
+          pressed: item['pressed'] === true,
+          label: asString(item['label']) ?? '',
+        },
+      ];
+    }),
+  };
+}
+
+function viewButtonPressed(probe: ViewProbe | undefined, view: 'grid' | 'list'): boolean {
+  return (probe?.buttons ?? []).find((button) => button.view === view)?.pressed === true;
+}
+
+const STORED_PREFERENCES_EXPRESSION = `(async () => {
+  const key = ${JSON.stringify(EXPECTED_PREFERENCES_KEY)};
+  const stored = await chrome.storage.local.get(key);
+  return stored[key] ?? null;
+})()`;
+
+const SIDEBAR_TOGGLE_LABEL_EXPRESSION = `document.querySelector('.toolbar__sidebar-toggle')?.getAttribute('aria-label') ?? ''`;
+
+const FIRST_FRAME_OBSERVER_SOURCE = `(() => {
+  window.__smokeThemeLog = [];
+  const record = (source) => {
+    const root = document.documentElement;
+    const entry = {
+      source,
+      theme: root?.dataset?.theme ?? null,
+      colorScheme: root?.style?.colorScheme ?? '',
+      rootChildren: document.getElementById('root')?.childElementCount ?? 0,
+      readyState: document.readyState,
+    };
+    const entries = window.__smokeThemeLog;
+    const last = entries[entries.length - 1];
+    if (last && last.theme === entry.theme && last.colorScheme === entry.colorScheme && last.source === entry.source) return;
+    entries.push(entry);
+  };
+  const observer = new MutationObserver(() => record('mutation'));
+  observer.observe(document, { attributes: true, subtree: true, attributeFilter: ['data-theme', 'style'] });
+  record('inject');
+})();`;
+
+async function waitForTheme(
+  cdp: CdpClient,
+  sessionId: string,
+  expected: 'light' | 'dark',
+): Promise<{ readonly probe: ThemeProbe | undefined; readonly ok: boolean }> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    THEME_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asThemeProbe(value);
+      return (
+        probe !== undefined &&
+        probe.dataTheme === expected &&
+        probe.inlineColorScheme === expected &&
+        probe.computedColorScheme === expected
+      );
+    },
+    2_000,
+  );
+  return { probe: asThemeProbe(result.value), ok: result.ok };
+}
+
+async function waitForMenuOpen(cdp: CdpClient, sessionId: string): Promise<MenuProbe | undefined> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    APPEARANCE_MENU_EXPRESSION,
+    (value) => {
+      const probe = asMenuProbe(value);
+      return probe !== undefined && probe.open && probe.triggerExpanded === 'true' && probe.options.length > 0;
+    },
+    1_500,
+  );
+  return asMenuProbe(result.value);
+}
+
+async function waitForMenuClosed(cdp: CdpClient, sessionId: string): Promise<MenuProbe | undefined> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    APPEARANCE_MENU_EXPRESSION,
+    (value) => {
+      const probe = asMenuProbe(value);
+      return probe !== undefined && !probe.open && probe.triggerExpanded === 'false';
+    },
+    1_500,
+  );
+  return asMenuProbe(result.value);
+}
+
+async function waitForStoredPreferences(
+  cdp: CdpClient,
+  sessionId: string,
+  predicate: (preferences: Record<string, unknown>) => boolean,
+  timeoutMs = 1_500,
+): Promise<{ readonly value: Record<string, unknown> | undefined; readonly ok: boolean }> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    STORED_PREFERENCES_EXPRESSION,
+    (value) => {
+      const record = asRecord(value);
+      return record !== undefined && predicate(record);
+    },
+    timeoutMs,
+  );
+  return { value: asRecord(result.value), ok: result.ok };
+}
+
+async function readThemeCache(cdp: CdpClient, sessionId: string): Promise<string | null | undefined> {
+  return evaluate<string | null>(cdp, sessionId, `localStorage.getItem(${JSON.stringify(EXPECTED_THEME_CACHE_KEY)})`);
+}
+
+/** 票 07：系统深浅跟随、外观菜单、视图切换、`[` 侧栏快捷键与持久化、深色首帧。 */
+async function assertThemeViewPreferences(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 07 主题、视图与偏好]');
+
+  await cdp.send(
+    'Emulation.setEmulatedMedia',
+    { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
+    sessionId,
+  );
+  const darkSystem = await waitForTheme(cdp, sessionId, 'dark');
+  checks.add(
+    'Emulation.setEmulatedMedia 深色下根元素 data-theme="dark"，color-scheme 同步为 dark',
+    darkSystem.ok,
+    JSON.stringify(darkSystem.probe),
+  );
+  await screenshot(cdp, sessionId, 'newtab-theme-dark.png');
+
+  await cdp.send(
+    'Emulation.setEmulatedMedia',
+    { features: [{ name: 'prefers-color-scheme', value: 'light' }] },
+    sessionId,
+  );
+  const lightSystem = await waitForTheme(cdp, sessionId, 'light');
+  checks.add(
+    'Emulation.setEmulatedMedia 浅色下根元素 data-theme="light"，color-scheme 同步为 light；深浅两套变量颜色不同',
+    lightSystem.ok &&
+      darkSystem.probe !== undefined &&
+      lightSystem.probe !== undefined &&
+      darkSystem.probe.bodyBackground !== lightSystem.probe.bodyBackground &&
+      darkSystem.probe.bodyColor !== lightSystem.probe.bodyColor &&
+      darkSystem.probe.bgVariable !== lightSystem.probe.bgVariable &&
+      darkSystem.probe.fgVariable !== lightSystem.probe.fgVariable,
+    JSON.stringify({ dark: darkSystem.probe, light: lightSystem.probe }),
+  );
+  await screenshot(cdp, sessionId, 'newtab-theme-light.png');
+
+  // 外观菜单：主题三选一（单选，aria-checked），当前值高亮；Esc 与点击外部关闭。
+  const triggerClicked = await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__appearance') ?? null`);
+  const menuOpened = await waitForMenuOpen(cdp, sessionId);
+  const optionLabels = (menuOpened?.options ?? []).map((option) => ({ value: option.value, label: option.label }));
+  const expectedOptions = EXPECTED_THEME_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
+  const systemOption = menuOpened?.options.find((option) => option.value === 'system');
+  checks.add(
+    '外观按钮点开小菜单：主题三选一（跟随系统 / 浅色 / 深色，menuitemradio + aria-checked），当前「跟随系统」高亮',
+    triggerClicked &&
+      menuOpened !== undefined &&
+      menuOpened.hasTrigger &&
+      menuOpened.triggerLabel === '外观' &&
+      menuOpened.triggerHaspopup === 'menu' &&
+      menuOpened.menuRole === 'menu' &&
+      JSON.stringify(optionLabels) === JSON.stringify(expectedOptions) &&
+      systemOption?.checked === true &&
+      systemOption.active &&
+      menuOpened.options.filter((option) => option.checked).length === 1,
+    JSON.stringify(menuOpened),
+  );
+
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const menuAfterEsc = await waitForMenuClosed(cdp, sessionId);
+  const focusBackOnTrigger = await evaluate<boolean>(
+    cdp,
+    sessionId,
+    `document.activeElement?.classList?.contains('toolbar__appearance') === true`,
+  );
+  checks.add(
+    '按 Esc 关闭外观菜单，并把焦点还给外观按钮',
+    menuAfterEsc !== undefined && focusBackOnTrigger === true,
+    JSON.stringify({ open: menuAfterEsc?.open, focusBackOnTrigger }),
+  );
+
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__appearance') ?? null`);
+  await waitForMenuOpen(cdp, sessionId);
+  const outsideClicked = await clickExpression(cdp, sessionId, `document.querySelector('.folder-header') ?? null`);
+  const menuAfterOutside = await waitForMenuClosed(cdp, sessionId);
+  checks.add(
+    '点击菜单外部关闭外观菜单',
+    outsideClicked && menuAfterOutside !== undefined && !menuAfterOutside.open,
+    JSON.stringify(menuAfterOutside),
+  );
+
+  // 显式深色：即使系统是浅色也变深色；存储与缓存都更新。
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__appearance') ?? null`);
+  await waitForMenuOpen(cdp, sessionId);
+  const darkClicked = await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.appearance-menu [data-theme-value="dark"]') ?? null`,
+  );
+  const darkExplicit = await waitForTheme(cdp, sessionId, 'dark');
+  const menuClosedAfterDark = await waitForMenuClosed(cdp, sessionId);
+  const storedDark = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['theme'] === 'dark');
+  const cacheAfterDark = await readThemeCache(cdp, sessionId);
+  checks.add(
+    '选「深色」后 data-theme / color-scheme 变 dark（系统为浅色时也覆盖系统），菜单关闭，chrome.storage.local 与首帧缓存都写入 dark',
+    darkClicked &&
+      darkExplicit.ok &&
+      menuClosedAfterDark !== undefined &&
+      storedDark.ok &&
+      cacheAfterDark === 'dark',
+    JSON.stringify({ theme: darkExplicit.probe, stored: storedDark.value, cache: cacheAfterDark }),
+  );
+
+  // 当前值高亮跟着变；系统切到深色后选「浅色」覆盖系统。
+  await cdp.send(
+    'Emulation.setEmulatedMedia',
+    { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
+    sessionId,
+  );
+  await waitForTheme(cdp, sessionId, 'dark');
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__appearance') ?? null`);
+  const menuWithDark = await waitForMenuOpen(cdp, sessionId);
+  const darkOptionCurrent = menuWithDark?.options.find((option) => option.value === 'dark');
+  const lightClicked = await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.appearance-menu [data-theme-value="light"]') ?? null`,
+  );
+  const lightExplicit = await waitForTheme(cdp, sessionId, 'light');
+  const storedLight = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['theme'] === 'light');
+  const cacheAfterLight = await readThemeCache(cdp, sessionId);
+  checks.add(
+    '菜单里当前「深色」高亮；选「浅色」后系统为深色时仍显示 light，存储与缓存更新为 light',
+    darkOptionCurrent?.checked === true &&
+      darkOptionCurrent.active &&
+      lightClicked &&
+      lightExplicit.ok &&
+      storedLight.ok &&
+      cacheAfterLight === 'light',
+    JSON.stringify({ darkOptionCurrent, theme: lightExplicit.probe, stored: storedLight.value, cache: cacheAfterLight }),
+  );
+
+  // 选回「跟随系统」：系统深色下立刻 dark；再把系统切回浅色 → light。
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__appearance') ?? null`);
+  await waitForMenuOpen(cdp, sessionId);
+  const systemClicked = await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.appearance-menu [data-theme-value="system"]') ?? null`,
+  );
+  const systemDark = await waitForTheme(cdp, sessionId, 'dark');
+  const storedSystem = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['theme'] === 'system');
+  const cacheAfterSystem = await readThemeCache(cdp, sessionId);
+  await cdp.send(
+    'Emulation.setEmulatedMedia',
+    { features: [{ name: 'prefers-color-scheme', value: 'light' }] },
+    sessionId,
+  );
+  const systemLight = await waitForTheme(cdp, sessionId, 'light');
+  checks.add(
+    '选「跟随系统」后系统深色下 dark、系统浅色下 light；存储与缓存回到 system',
+    systemClicked &&
+      systemDark.ok &&
+      systemLight.ok &&
+      storedSystem.ok &&
+      cacheAfterSystem === 'system',
+    JSON.stringify({ systemDark: systemDark.probe, systemLight: systemLight.probe, stored: storedSystem.value, cache: cacheAfterSystem }),
+  );
+
+  // 视图切换：网格 / 列表，aria-pressed，列表样式类名生效且卡片信息不丢。
+  const gridProbe = await waitForExpression<ViewProbe>(
+    cdp,
+    sessionId,
+    VIEW_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asViewProbe(value);
+      return (
+        probe !== undefined &&
+        probe.groupsClass.includes('groups--grid') &&
+        probe.listDisplay === 'grid' &&
+        viewButtonPressed(probe, 'grid') &&
+        !viewButtonPressed(probe, 'list') &&
+        probe.cardCount === EXPECTED_BAR_CARDS.length
+      );
+    },
+    1_500,
+  );
+  const gridView = asViewProbe(gridProbe.value);
+  checks.add(
+    '视图切换按钮有网格 / 列表两个 aria-pressed 按钮；初始为网格视图（.groups--grid + CSS grid，卡片数与夹具一致）',
+    gridProbe.ok &&
+      gridView !== undefined &&
+      gridView.buttons.length === 2 &&
+      gridView.buttons.every((button) => button.label !== ''),
+    JSON.stringify(gridView),
+  );
+
+  const listClicked = await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.toolbar__view-option[data-view="list"]') ?? null`,
+  );
+  const listProbeResult = await waitForExpression<ViewProbe>(
+    cdp,
+    sessionId,
+    VIEW_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asViewProbe(value);
+      return (
+        probe !== undefined &&
+        probe.appView === 'list' &&
+        probe.groupsView === 'list' &&
+        probe.groupsClass.includes('groups--list') &&
+        probe.listDisplay === 'flex' &&
+        viewButtonPressed(probe, 'list') &&
+        !viewButtonPressed(probe, 'grid')
+      );
+    },
+    1_500,
+  );
+  const listView = asViewProbe(listProbeResult.value);
+  const firstCardWant = EXPECTED_BAR_CARDS[0];
+  const storedList = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['view'] === 'list');
+  checks.add(
+    '切换到列表视图：列表样式类名 .groups--list 生效（单列 flex）、列表按钮 aria-pressed 为 true，卡片标题 / 域名不丢，视图写入 chrome.storage.local',
+    listClicked &&
+      listProbeResult.ok &&
+      listView !== undefined &&
+      listView.cardCount === EXPECTED_BAR_CARDS.length &&
+      listView.firstTitle === firstCardWant?.title &&
+      listView.firstHost === firstCardWant?.host &&
+      listView.firstPadding.includes('8px') &&
+      listView.overflow <= 0 &&
+      storedList.ok,
+    JSON.stringify({ view: listView, stored: storedList.value }),
+  );
+
+  const gridClicked = await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.toolbar__view-option[data-view="grid"]') ?? null`,
+  );
+  const gridAgain = await waitForExpression<ViewProbe>(
+    cdp,
+    sessionId,
+    VIEW_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asViewProbe(value);
+      return (
+        probe !== undefined &&
+        probe.appView === 'grid' &&
+        probe.groupsClass.includes('groups--grid') &&
+        probe.listDisplay === 'grid' &&
+        viewButtonPressed(probe, 'grid') &&
+        !viewButtonPressed(probe, 'list')
+      );
+    },
+    1_500,
+  );
+  const storedGrid = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['view'] === 'grid');
+  checks.add(
+    '切回网格视图：列表类名移除、恢复网格排列，aria-pressed 与存储同步',
+    gridClicked && gridAgain.ok && storedGrid.ok,
+    JSON.stringify({ view: asViewProbe(gridAgain.value), stored: storedGrid.value }),
+  );
+
+  // `[` 切换侧栏：inert + 持久化 + 工具栏按钮同步；重新加载页面后保持收起。
+  const layoutExpanded = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  await evaluate(
+    cdp,
+    sessionId,
+    `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`,
+  );
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  const bracketCollapsed = await waitForLayout(
+    cdp,
+    sessionId,
+    (layout) => layout.inert && layout.display === 'none' && layout.mainWidth === VIEWPORT.width,
+    1_500,
+  );
+  const storedCollapsed = await waitForStoredPreferences(
+    cdp,
+    sessionId,
+    (preferences) => preferences['sidebarCollapsed'] === true,
+  );
+  const labelAfterCollapse = await waitForExpression<string>(
+    cdp,
+    sessionId,
+    SIDEBAR_TOGGLE_LABEL_EXPRESSION,
+    (value) => value === '展开侧栏',
+    1_500,
+  );
+  checks.add(
+    '按 [ 收起侧栏：侧栏 inert 且不占位、主视图占满，工具栏按钮同步为「展开侧栏」，状态持久化到 chrome.storage.local',
+    layoutExpanded !== undefined &&
+      !layoutExpanded.inert &&
+      bracketCollapsed.ok &&
+      storedCollapsed.ok &&
+      labelAfterCollapse.ok,
+    JSON.stringify({
+      before: layoutExpanded,
+      after: bracketCollapsed.value,
+      stored: storedCollapsed.value,
+      label: labelAfterCollapse.value,
+    }),
+  );
+
+  await evaluate(cdp, sessionId, 'window.__smokeReloadMarker = 1');
+  await cdp.send('Page.reload', {}, sessionId);
+  const reloadedForSidebar = await waitForExpression<string | null>(
+    cdp,
+    sessionId,
+    `document.readyState === 'complete' && window.__smokeReloadMarker === undefined ? (document.querySelector('h1')?.textContent ?? null) : null`,
+    (value) => value === FIXTURE_FOLDER_NAMES.bar,
+    10_000,
+  );
+  const persistedSidebar = await waitForLayout(
+    cdp,
+    sessionId,
+    (layout) => layout.inert && layout.display === 'none',
+    2_000,
+  );
+  const persistedLabel = await evaluate<string>(cdp, sessionId, SIDEBAR_TOGGLE_LABEL_EXPRESSION);
+  checks.add(
+    '重新加载页面后侧栏仍保持收起（inert），工具栏按钮仍显示「展开侧栏」',
+    reloadedForSidebar.ok && persistedSidebar.ok && persistedLabel === '展开侧栏',
+    JSON.stringify({ h1: reloadedForSidebar.value, layout: persistedSidebar.value, label: persistedLabel }),
+  );
+
+  await evaluate(
+    cdp,
+    sessionId,
+    `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`,
+  );
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  const bracketExpanded = await waitForLayout(
+    cdp,
+    sessionId,
+    (layout) => !layout.inert && layout.display !== 'none' && layout.sidebarWidth > 0,
+    1_500,
+  );
+  const storedExpanded = await waitForStoredPreferences(
+    cdp,
+    sessionId,
+    (preferences) => preferences['sidebarCollapsed'] === false,
+  );
+  const labelAfterExpand = await waitForExpression<string>(
+    cdp,
+    sessionId,
+    SIDEBAR_TOGGLE_LABEL_EXPRESSION,
+    (value) => value === '收起侧栏',
+    1_500,
+  );
+  checks.add(
+    '再按 [ 展开侧栏：侧栏恢复且不再 inert，工具栏按钮回到「收起侧栏」，存储同步',
+    bracketExpanded.ok && storedExpanded.ok && labelAfterExpand.ok,
+    JSON.stringify({
+      layout: bracketExpanded.value,
+      stored: storedExpanded.value,
+      label: labelAfterExpand.value,
+    }),
+  );
+
+  // 深色首帧：预置深色权威偏好与深色缓存（系统此时为浅色），用 CDP 在新文档最早注入观察器记录 data-theme 的变化时机。
+  // 先点一下当前文件夹「书签栏」把上次浏览的文件夹写回 localStorage，避免重新加载时弹出文件夹丢失提示。
+  await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.bar));
+  await evaluate(
+    cdp,
+    sessionId,
+    `(async () => {
+      const key = ${JSON.stringify(EXPECTED_PREFERENCES_KEY)};
+      await chrome.storage.local.set({ [key]: { theme: 'dark', view: 'grid', sidebarCollapsed: false } });
+      localStorage.setItem(${JSON.stringify(EXPECTED_THEME_CACHE_KEY)}, 'dark');
+      return true;
+    })()`,
+  );
+  await waitForTheme(cdp, sessionId, 'dark');
+  const { identifier } = await cdp.send<{ identifier: string }>(
+    'Page.addScriptToEvaluateOnNewDocument',
+    { source: FIRST_FRAME_OBSERVER_SOURCE },
+    sessionId,
+  );
+  await evaluate(cdp, sessionId, 'window.__smokeReloadMarker = 1');
+  await cdp.send('Page.reload', {}, sessionId);
+  const firstFrame = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    `(() => {
+      if (window.__smokeReloadMarker !== undefined) return null;
+      if (!Array.isArray(window.__smokeThemeLog)) return null;
+      const root = document.documentElement;
+      return {
+        entries: window.__smokeThemeLog,
+        readyState: document.readyState,
+        h1: document.querySelector('h1')?.textContent ?? null,
+        dataTheme: root.getAttribute('data-theme') ?? '',
+        inlineColorScheme: root.style.colorScheme ?? '',
+        computedColorScheme: getComputedStyle(root).colorScheme ?? '',
+        bodyBackground: getComputedStyle(document.body).backgroundColor ?? '',
+      };
+    })()`,
+    (value) => {
+      const record = asRecord(value);
+      return (
+        record !== undefined &&
+        record['readyState'] === 'complete' &&
+        record['h1'] === FIXTURE_FOLDER_NAMES.bar
+      );
+    },
+    10_000,
+  );
+  await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, sessionId).catch(() => undefined);
+  const firstFrameRecord = asRecord(firstFrame.value);
+  const themeEntries = asArray(firstFrameRecord?.['entries']).flatMap((entry) => {
+    const item = asRecord(entry);
+    if (item === undefined) return [];
+    const theme = asString(item['theme']);
+    if (theme === undefined) return [];
+    return [
+      {
+        source: asString(item['source']) ?? '',
+        theme,
+        colorScheme: asString(item['colorScheme']) ?? '',
+        rootChildren: typeof item['rootChildren'] === 'number' ? item['rootChildren'] : -1,
+        readyState: asString(item['readyState']) ?? '',
+      },
+    ];
+  });
+  const firstThemeEntry = themeEntries[0];
+  const storedAfterFirstFrame = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['theme'] === 'dark');
+  const cacheAfterFirstFrame = await readThemeCache(cdp, sessionId);
+  checks.add(
+    '预置深色缓存重新加载：首帧 DOM 在 React 挂载前就是 data-theme="dark" / color-scheme dark（无闪白），加载完成后仍是 dark',
+    firstFrame.ok &&
+      firstThemeEntry !== undefined &&
+      firstThemeEntry.theme === 'dark' &&
+      firstThemeEntry.colorScheme === 'dark' &&
+      firstThemeEntry.rootChildren === 0 &&
+      firstFrameRecord?.['dataTheme'] === 'dark' &&
+      firstFrameRecord['inlineColorScheme'] === 'dark' &&
+      firstFrameRecord['computedColorScheme'] === 'dark' &&
+      firstFrameRecord['bodyBackground'] === darkSystem.probe?.bodyBackground &&
+      storedAfterFirstFrame.ok &&
+      cacheAfterFirstFrame === 'dark',
+    JSON.stringify({ firstThemeEntry, entries: themeEntries, firstFrameRecord, stored: storedAfterFirstFrame.value }),
+  );
+  await screenshot(cdp, sessionId, 'newtab-first-frame-dark.png');
+
+  // 还原系统媒体模拟，避免影响后续断言。
+  await cdp.send('Emulation.setEmulatedMedia', {}, sessionId);
+}
+
+// ---------------------------------------------------------------------------
 // Edge 进程与临时 profile
 // ---------------------------------------------------------------------------
 
@@ -2474,6 +3250,7 @@ async function main(): Promise<number> {
   const checks = new Checks();
   const fileSignature = await assertManifestFile(checks);
   const pinyinChunks = await assertPinyinChunkBuild(checks);
+  await assertThemeScriptBuild(checks);
 
   const temp = await windowsTempDir();
   const profile = await createProfile(temp, buildBookmarksFile());

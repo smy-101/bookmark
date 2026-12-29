@@ -6,14 +6,31 @@ Spec: `.scratch/newtab-core/spec.md`（偏好与首帧、界面结构：工具�
 
 **Blocked by:** 04 侧栏文件夹树、导航与分组
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 外观按钮点开小菜单：主题三选一（单选，`aria-checked`）；点击菜单外部或 Esc 关闭；当前值高亮
-- [ ] 主题实际生效的深浅写到根元素 `data-theme`；跟随系统时监听 `prefers-color-scheme` 变化并实时反映到已打开页面
-- [ ] 首帧主题脚本是页面里最早的同步脚本：读 `localStorage` 主题缓存或系统偏好，立刻写 `data-theme`；缓存只由权威值写入，永不反向写回 `chrome.storage.local`
-- [ ] Seam 1 偏好存储测试（假 `chrome.storage` + 假 `localStorage`）：默认值（跟随系统 / 网格 / 侧栏展开）；写入后读回；`storage.onChanged` 触发跨标签页同步；读取超时约 1.5 s 用默认值，权威值晚到仍以权威值为准；损坏的缓存最多导致首帧回退到系统主题
-- [ ] 视图切换（网格 / 列表，`aria-pressed`）；列表视图是单行紧凑排列，卡片信息不丢
-- [ ] `[` 在页面级切换侧栏；收起时侧栏 `inert`，状态持久化，工具栏按钮同步显示状态
-- [ ] 深浅两套 CSS 变量；所有组件在两种主题下对比度可读；卡片、搜索面板、侧栏、帮助入口都覆盖
-- [ ] 冒烟：`Emulation.setEmulatedMedia` 深色下根元素 `data-theme="dark"`、浅色下 `"light"`；切换视图后列表样式类名生效；`[` 收起后侧栏 `inert`；深色首帧（预置深色缓存）截图无闪白（首帧 DOM 已是 dark）；截图浅 / 深各一张
-- [ ] `npm test`、`npm run typecheck`、`npm run lint`、`npm run smoke` 全绿
+- [x] 外观按钮点开小菜单：主题三选一（单选，`aria-checked`）；点击菜单外部或 Esc 关闭；当前值高亮
+- [x] 主题实际生效的深浅写到根元素 `data-theme`；跟随系统时监听 `prefers-color-scheme` 变化并实时反映到已打开页面
+- [x] 首帧主题脚本是页面里最早的同步脚本：读 `localStorage` 主题缓存或系统偏好，立刻写 `data-theme`；缓存只由权威值写入，永不反向写回 `chrome.storage.local`
+- [x] Seam 1 偏好存储测试（假 `chrome.storage` + 假 `localStorage`）：默认值（跟随系统 / 网格 / 侧栏展开）；写入后读回；`storage.onChanged` 触发跨标签页同步；读取超时约 1.5 s 用默认值，权威值晚到仍以权威值为准；损坏的缓存最多导致首帧回退到系统主题
+- [x] 视图切换（网格 / 列表，`aria-pressed`）；列表视图是单行紧凑排列，卡片信息不丢
+- [x] `[` 在页面级切换侧栏；收起时侧栏 `inert`，状态持久化，工具栏按钮同步显示状态
+- [x] 深浅两套 CSS 变量；所有组件在两种主题下对比度可读；卡片、搜索面板、侧栏、帮助入口都覆盖
+- [x] 冒烟：`Emulation.setEmulatedMedia` 深色下根元素 `data-theme="dark"`、浅色下 `"light"`；切换视图后列表样式类名生效；`[` 收起后侧栏 `inert`；深色首帧（预置深色缓存）截图无闪白（首帧 DOM 已是 dark）；截图浅 / 深各一张
+- [x] `npm test`、`npm run typecheck`、`npm run lint`、`npm run smoke` 全绿
+
+## Comments
+
+**2026-12-29 实现完成。** 模块：`src/domain/preferences.ts`（`ThemePreference` / `ViewPreference` / `Preferences`、默认值、`normalizePreferences`、`effectiveTheme`、存储键常量）、`src/platform/browser/theme-cache.ts`（localStorage 首帧主题缓存读写，损坏 / 存储不可用回退 null）、`src/platform/browser/theme.ts`（`prefersDarkScheme` / `subscribeSystemTheme` / `applyDocumentTheme` / `resolveFirstFrameTheme`）、`src/platform/chrome/preferences.ts`（`chromePreferencesStorage` 适配器：`chrome.storage.local.get/set` + `chrome.storage.onChanged`）、`src/preferences/preferences-store.ts`（`createPreferencesStore`：权威存储、1.5 s 超时回退、晚到权威值胜出、跨标签页同步、缓存只在权威确认后写）、`src/hooks/use-preferences.ts`（`usePreferences` + `useDocumentTheme`）、`entrypoints/theme.ts`（WXT unlisted script，打包为 `/theme.js`）、`src/ui/appearance-menu.tsx`（外观按钮 + 主题菜单）、改 `entrypoints/newtab/App.tsx`、`entrypoints/newtab/index.html`、`src/ui/toolbar.tsx`、`src/ui/main-view.tsx`、`src/ui/icons.tsx`、`src/hooks/use-page-shortcuts.ts`、`entrypoints/newtab/style.css`；测试 `tests/preferences-store.test.ts`；冒烟改 `scripts/smoke/fixture.ts`、`scripts/smoke/run.ts`。
+
+验证：`typecheck` / `lint` / `test`（12 个文件 128 项通过，新增 8 项偏好存储测试）/ `smoke`（113 项通过，含票 01–07；本次新增 18 项：首帧主题脚本构建产物 3、主题 / 视图 / 偏好 15）全绿；冒烟截图 `.scratch/smoke/newtab-theme-light.png`、`newtab-theme-dark.png`、`newtab-first-frame-dark.png`。
+
+给后续票（08）的事实：
+
+- **偏好 API 与存储键**：`Preferences = { theme: 'system'|'light'|'dark', view: 'grid'|'list', sidebarCollapsed: boolean }`，默认 `{ theme: 'system', view: 'grid', sidebarCollapsed: false }`。`chrome.storage.local` 用单键 `bookmark-newtab.preferences` 存整份对象（`PREFERENCES_STORAGE_KEY`），跨标签页监听 `chrome.storage.onChanged`（只认 `areaName === 'local'`，`newValue` 规范化）；`localStorage` 主题缓存键是 `bookmark-newtab.theme-cache`（值存主题偏好 `system`/`light`/`dark`，不是生效深浅；损坏值当 null 回退系统）。上次浏览文件夹仍是 `localStorage` 的 `bookmark-newtab.last-folder`，与偏好互不影响。
+- **偏好存储行为**：`createPreferencesStore({ storage, themeCache, initialTheme?, readTimeoutMs? })` 返回 `{ subscribe, getState, start, setTheme, setView, setSidebarCollapsed, toggleSidebar }`；`start()` 幂等，超时 1500 ms（`PREFERENCES_READ_TIMEOUT_MS`）先用默认值，晚到权威读取仍覆盖并写缓存；超时 / 读取失败不写首帧缓存；本地写入确认（Promise resolve）或 `onChanged` 收到权威值后才写首帧缓存，永不反向写回 `chrome.storage.local`；初始读取期间有本地写入 / 跨标签页变更时，晚到的初始读取被丢弃（版本号防旧值覆盖新值）。App 里 `preferencesStore` 是模块级单例，`initialTheme: readThemeCache()` 只用于首次渲染提示，避免 React 首帧把深色覆盖成浅色。
+- **主题 DOM 契约**：根元素同时有 `data-theme="light"|"dark"` 与内联 `style.colorScheme = 'light'|'dark'`；`applyDocumentTheme` 一起写，CSS `:root[data-theme=...]` 也声明 `color-scheme`。`useDocumentTheme(theme)` 用 `useLayoutEffect` 应用；`prefers-color-scheme` 监听始终挂着（显式主题期间也记录系统值，切回跟随系统不会用过期值）；跟随系统时监听回调直接 `applyDocumentTheme`，不等 React 重渲染。08 加帮助对话框 / 其他组件时不要另写主题逻辑，沿用 `--bg` / `--bg-elevated` / `--bg-subtle` / `--bg-hover` / `--fg` / `--fg-secondary` / `--fg-muted` / `--border` / `--accent-bg` / `--focus` / `--toast-bg` / `--toast-fg` 等变量即可；深色与浅色各一套，卡片对比度冒烟实测 5.06。
+- **DOM 契约**：工具栏顺序是侧栏开关（`.toolbar__sidebar-toggle`，动态 `aria-label` 收起 / 展开侧栏，无 aria-pressed）、搜索入口 `.toolbar__search`（`onPointerEnter` / `onFocus` 触发拼音意图、`onClick` 打开面板未变）、右侧 `.toolbar__actions > .toolbar__views[role="group"][aria-label="视图"] > button.toolbar__button.toolbar__view-option[data-view="grid"|"list"][aria-pressed]`（热态加 `.toolbar__view-option--active`）+ `.appearance > button.toolbar__appearance`（`aria-label="外观"`、`aria-haspopup="menu"`、`aria-expanded`）+ 打开时 `.appearance-menu[role="menu"][aria-label="主题"] > button.appearance-menu__option[role="menuitemradio"][data-theme-value][aria-checked]`（当前值加 `.appearance-menu__option--active`，内部 `.appearance-menu__check` 有对勾、`.appearance-menu__label` 文案「跟随系统 / 浅色 / 深色」）。菜单打开时监听 document `pointerdown`（外部关闭）与 `keydown` Esc（关闭并焦点还给 `.toolbar__appearance`）；08 加 `?` / Esc 页面级逻辑时不要重复拦截菜单内 Esc，或先让菜单处理。`.app` 有 `data-view`；主视图分组容器是 `.groups.groups--grid` 或 `.groups.groups--list[data-view]`；列表视图 CSS `.groups--list .cards { display:flex; flex-direction:column; gap:6px }`、`.groups--list .card__body { padding:8px 12px }`，卡片 DOM 类名与信息（`.card__title` / `.card__host`）完全未变。
+- **`[` 快捷键**：`usePageShortcuts(actions)` 现在签名是 `{ onOpenSearch, onToggleSidebar }`；`/` 与 `[` 都忽略输入框 / 文本域 / 可编辑区 / 对话框内按键与带修饰键、重复键、输入法组合（`event.isComposing`）。侧栏开关按钮和 `[` 都走 `preferencesStore.toggleSidebar()`，收起时沿用 `aside.sidebar.sidebar--collapsed[inert]`；08 加 `?` / Esc 时扩展同一个 hook 的 `PageShortcutActions` 即可。
+- **首帧主题脚本**：`entrypoints/theme.ts` 是 WXT unlisted script，`npm run build` 输出根目录 `/theme.js`（约 1 KB，IIFE 同步经典脚本，非 module）；`entrypoints/newtab/index.html` 在 `<head>` 里 `<script src="/theme.js"></script>`，构建后排在入口 module 脚本和 CSS 之前（Vite 会提示 classic script 不参与打包，属预期）。脚本只读 `bookmark-newtab.theme-cache` 与 `matchMedia('(prefers-color-scheme: dark)')`，写 `dataset.theme` 与 `style.colorScheme`，不碰 `chrome.storage`、不写 localStorage；CSP 无内联脚本。冒烟构建断言 `assertThemeScriptBuild` 校验了位置 / 非 module / 无内联 / 内容 / 只读；运行时用 `Page.addScriptToEvaluateOnNewDocument` 注入 `MutationObserver` 记录 `__smokeThemeLog`，断言预置深色缓存加载时首个带主题的记录为 `dark`、`colorScheme=dark` 且在 `#root` 有子节点之前（无闪白）。
+- **冒烟辅助与新增常量**：`fixture.ts` 新增 `EXPECTED_PREFERENCES_KEY = 'bookmark-newtab.preferences'`、`EXPECTED_THEME_CACHE_KEY = 'bookmark-newtab.theme-cache'`、`EXPECTED_THEME_OPTIONS`。`run.ts` 新增 `BRACKET_KEY`、`THEME_PROBE_EXPRESSION` / `APPEARANCE_MENU_EXPRESSION` / `VIEW_PROBE_EXPRESSION`、`STORED_PREFERENCES_EXPRESSION`、`FIRST_FRAME_OBSERVER_SOURCE`、`waitForTheme` / `waitForMenuOpen` / `waitForMenuClosed` / `waitForStoredPreferences`、`assertThemeViewPreferences`（在票 05 搜索面板断言之后、最终 `assertQuietPage` 之前运行）。实测 Edge 159：`Emulation.setEmulatedMedia` 切 `prefers-color-scheme` 会触发 `matchMedia` change 事件；CDP `Input.dispatchKeyEvent` 用 `{ key: '[', code: 'BracketLeft', windowsVirtualKeyCode: 219 }` 能触发页面 `keydown`；`Page.addScriptToEvaluateOnNewDocument` 注入的观察器不受扩展 CSP 限制，也不会产生安全日志错误。收尾用 `Emulation.setEmulatedMedia {}` 还原；进入票 07 断言前需注意票 04 遗留的 `localStorage` 上次文件夹是已删除的临时文件夹，首帧重载用例前先点一下「书签栏」行把它写回，避免截图里出现「该文件夹已被删除」toast。
+- **与 08 的边界**：08 的 `?` / Esc 和帮助对话框 / 侧栏底部「快捷键与说明」入口尚未实现；主题菜单的 Esc 已自行处理，帮助对话框应优先复用现有 CSS 变量与 `AppearanceMenu` 的菜单可访问性写法（`role="menu"` / `menuitemradio` / 焦点归还）。搜索面板样式只改了颜色变量，DOM 类名与 `role=status` 未变；拼音 chunk 加载边界与控制器未触碰。

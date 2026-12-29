@@ -1,5 +1,6 @@
 import { useCallback, useState, type JSX } from 'react';
 import type { SyncState } from '~/src/sync/coordinator';
+import type { ViewPreference } from '~/src/domain/preferences';
 import type { BookmarkSnapshot, SnapshotFolder } from '~/src/domain/snapshot';
 import { folderGroups, isEmptyFolder } from '~/src/domain/navigation';
 import { FolderGroupSection } from './group';
@@ -8,6 +9,7 @@ import { FolderIcon } from './icons';
 interface MainViewProps {
   readonly state: SyncState;
   readonly currentFolder: SnapshotFolder | null;
+  readonly view: ViewPreference;
   readonly onRetry: () => void;
   readonly onSelectFolder: (folderId: string) => void;
 }
@@ -82,9 +84,10 @@ function FolderHeader({
 
 /**
  * 主视图：按同步状态显示骨架、错误、空状态或当前文件夹的分组。
+ * 视图偏好只决定分组容器的样式类名（网格 / 列表），不改变分组数据或卡片内容。
  * 刷新失败但还有上一次的快照时，内容照常显示，只在上方提示。
  */
-export function MainView({ state, currentFolder, onRetry, onSelectFolder }: MainViewProps): JSX.Element {
+export function MainView({ state, currentFolder, view, onRetry, onSelectFolder }: MainViewProps): JSX.Element {
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const toggleGroup = useCallback((groupKey: string) => {
     setCollapsedGroups((current) => {
@@ -100,6 +103,7 @@ export function MainView({ state, currentFolder, onRetry, onSelectFolder }: Main
   // 没有快照只可能是读取失败且从未成功过（loading 已在上面返回）。
   if (snapshot === null) return <ReadError message={state.status === 'error' ? state.message : ''} onRetry={onRetry} />;
   if (snapshot.allBookmarks().length === 0 || currentFolder === null) return <EmptyState />;
+  const groupsClassName = view === 'list' ? 'groups groups--list' : 'groups groups--grid';
   return (
     <>
       {state.status === 'error' && <ReadError message={state.message} onRetry={onRetry} />}
@@ -107,7 +111,7 @@ export function MainView({ state, currentFolder, onRetry, onSelectFolder }: Main
       {isEmptyFolder(currentFolder) ? (
         <p className="empty empty--folder">这个文件夹是空的</p>
       ) : (
-        <div className="groups">
+        <div className={groupsClassName} data-view={view}>
           {folderGroups(snapshot, currentFolder.id).map((group) => (
             <FolderGroupSection
               key={`${group.kind}:${group.folderId}`}

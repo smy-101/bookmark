@@ -324,6 +324,19 @@ export const EXPECTED_PINYIN_RESULT: ExpectedSearchResult = {
 
 export const EXPECTED_PINYIN_COUNT_STATUS = '找到 1 条结果';
 
+/** 票 07 冒烟：偏好存储在 chrome.storage.local 的键（主题 / 视图 / 侧栏状态）。 */
+export const EXPECTED_PREFERENCES_KEY = 'bookmark-newtab.preferences';
+
+/** 票 07 冒烟：首帧主题缓存在 localStorage 的键。 */
+export const EXPECTED_THEME_CACHE_KEY = 'bookmark-newtab.theme-cache';
+
+/** 票 07 冒烟：外观菜单的主题三选项（值与可见文案，顺序即菜单顺序）。 */
+export const EXPECTED_THEME_OPTIONS = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+] as const;
+
 // ---------------------------------------------------------------------------
 // 转成 Chrome `Bookmarks` 文件格式（components/bookmarks/browser/bookmark_codec.cc）。
 // ---------------------------------------------------------------------------

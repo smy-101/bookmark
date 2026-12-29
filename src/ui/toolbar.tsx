@@ -1,30 +1,40 @@
 import { memo, type JSX } from 'react';
-import { SearchIcon, SidebarIcon } from './icons';
+import type { ThemePreference, ViewPreference } from '~/src/domain/preferences';
+import { AppearanceMenu } from './appearance-menu';
+import { GridIcon, ListIcon, SearchIcon, SidebarIcon } from './icons';
 import { SEARCH_PLACEHOLDER } from './search-text';
 
 interface ToolbarProps {
   readonly sidebarCollapsed: boolean;
+  readonly view: ViewPreference;
+  readonly theme: ThemePreference;
   readonly onToggleSidebar: () => void;
   readonly onOpenSearch: () => void;
   /** 搜索意图（悬停或聚焦搜索入口）：触发拼音库按需加载。 */
   readonly onSearchIntent: () => void;
+  readonly onSelectView: (view: ViewPreference) => void;
+  readonly onSelectTheme: (theme: ThemePreference) => void;
 }
 
-/** 工具栏：侧栏开关、搜索入口（视图与外观在票 07）。 */
+/** 工具栏：侧栏开关、搜索入口、视图切换（网格 / 列表，aria-pressed）、外观菜单。 */
 export const Toolbar = memo(function Toolbar({
   sidebarCollapsed,
+  view,
+  theme,
   onToggleSidebar,
   onOpenSearch,
   onSearchIntent,
+  onSelectView,
+  onSelectTheme,
 }: ToolbarProps): JSX.Element {
-  const label = sidebarCollapsed ? '展开侧栏' : '收起侧栏';
+  const sidebarLabel = sidebarCollapsed ? '展开侧栏' : '收起侧栏';
   return (
     <header className="toolbar">
       <button
         type="button"
         className="toolbar__button toolbar__sidebar-toggle"
-        aria-label={label}
-        title={label}
+        aria-label={sidebarLabel}
+        title={sidebarLabel}
         onClick={onToggleSidebar}
       >
         <SidebarIcon />
@@ -43,6 +53,41 @@ export const Toolbar = memo(function Toolbar({
         <span className="toolbar__search-placeholder">{SEARCH_PLACEHOLDER}</span>
         <kbd className="toolbar__search-key">/</kbd>
       </button>
+      <div className="toolbar__actions">
+        <div className="toolbar__views" role="group" aria-label="视图">
+          <button
+            type="button"
+            className={
+              view === 'grid'
+                ? 'toolbar__button toolbar__view-option toolbar__view-option--active'
+                : 'toolbar__button toolbar__view-option'
+            }
+            data-view="grid"
+            aria-label="网格视图"
+            title="网格视图"
+            aria-pressed={view === 'grid'}
+            onClick={() => onSelectView('grid')}
+          >
+            <GridIcon />
+          </button>
+          <button
+            type="button"
+            className={
+              view === 'list'
+                ? 'toolbar__button toolbar__view-option toolbar__view-option--active'
+                : 'toolbar__button toolbar__view-option'
+            }
+            data-view="list"
+            aria-label="列表视图"
+            title="列表视图"
+            aria-pressed={view === 'list'}
+            onClick={() => onSelectView('list')}
+          >
+            <ListIcon />
+          </button>
+        </div>
+        <AppearanceMenu theme={theme} onSelectTheme={onSelectTheme} />
+      </div>
     </header>
   );
 });
