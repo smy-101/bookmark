@@ -21,7 +21,7 @@ export interface FolderChip {
 export interface FolderGroup {
   readonly folderId: string;
   readonly displayName: string;
-  readonly isDirect: boolean;
+  readonly kind: 'direct' | 'folder';
   readonly bookmarks: readonly SnapshotBookmark[];
   readonly chips: readonly FolderChip[];
 }
@@ -63,6 +63,18 @@ export function sidebarRows(
   return rows;
 }
 
+/** 一个文件夹更深一层子文件夹的芯片（不含直属书签组的芯片）。 */
+export function folderChips(snapshot: BookmarkSnapshot, folderId: string): readonly FolderChip[] {
+  const folder = snapshot.folder(folderId);
+  if (folder === undefined) return [];
+  return folder.childFolderIds.flatMap((chipId) => {
+    const chip = snapshot.folder(chipId);
+    return chip === undefined
+      ? []
+      : [{ id: chip.id, displayName: chip.displayName, bookmarkCount: snapshot.descendantBookmarkCount(chip.id) }];
+  });
+}
+
 /**
  * 主视图的分组：第一组是当前文件夹自己的直属书签（没有芯片），
  * 之后每个子文件夹按 Chrome 顺序一组，分组体是它的直属书签 + 更深一层子文件夹芯片。
@@ -74,7 +86,7 @@ export function folderGroups(snapshot: BookmarkSnapshot, folderId: string): read
     {
       folderId: folder.id,
       displayName: folder.displayName,
-      isDirect: true,
+      kind: 'direct',
       bookmarks: snapshot.directBookmarks(folder.id),
       chips: [],
     },
@@ -85,14 +97,9 @@ export function folderGroups(snapshot: BookmarkSnapshot, folderId: string): read
     groups.push({
       folderId: child.id,
       displayName: child.displayName,
-      isDirect: false,
+      kind: 'folder',
       bookmarks: snapshot.directBookmarks(child.id),
-      chips: child.childFolderIds.flatMap((chipId) => {
-        const chip = snapshot.folder(chipId);
-        return chip === undefined
-          ? []
-          : [{ id: chip.id, displayName: chip.displayName, bookmarkCount: snapshot.descendantBookmarkCount(chip.id) }];
-      }),
+      chips: folderChips(snapshot, child.id),
     });
   }
   return groups;

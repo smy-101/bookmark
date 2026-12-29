@@ -1,28 +1,16 @@
 import { memo, type JSX } from 'react';
 import type { BookmarkSnapshot } from '~/src/domain/snapshot';
-import type { FolderChip } from '~/src/domain/navigation';
+import { folderChips } from '~/src/domain/navigation';
 import { BookmarkList } from './bookmark-list';
 import { ChevronIcon, FolderIcon } from './icons';
 
 export interface FolderGroupSectionProps {
   readonly snapshot: BookmarkSnapshot;
   readonly folderId: string;
-  /** 第一组（当前文件夹的直属书签）没有芯片；子文件夹分组带更深一层子文件夹芯片。 */
-  readonly isDirect: boolean;
+  readonly kind: 'direct' | 'folder';
   readonly collapsed: boolean;
-  readonly onToggle: (folderId: string) => void;
+  readonly onToggle: (groupKey: string) => void;
   readonly onEnterFolder: (folderId: string) => void;
-}
-
-function chipsOf(snapshot: BookmarkSnapshot, folderId: string): readonly FolderChip[] {
-  const folder = snapshot.folder(folderId);
-  if (folder === undefined) return [];
-  return folder.childFolderIds.flatMap((chipId) => {
-    const chip = snapshot.folder(chipId);
-    return chip === undefined
-      ? []
-      : [{ id: chip.id, displayName: chip.displayName, bookmarkCount: snapshot.descendantBookmarkCount(chip.id) }];
-  });
 }
 
 /**
@@ -33,7 +21,7 @@ function chipsOf(snapshot: BookmarkSnapshot, folderId: string): readonly FolderC
 export const FolderGroupSection = memo(function FolderGroupSection({
   snapshot,
   folderId,
-  isDirect,
+  kind,
   collapsed,
   onToggle,
   onEnterFolder,
@@ -41,14 +29,15 @@ export const FolderGroupSection = memo(function FolderGroupSection({
   const folder = snapshot.folder(folderId);
   if (folder === undefined) return null;
   const bookmarks = snapshot.directBookmarks(folderId);
-  const chips = isDirect ? [] : chipsOf(snapshot, folderId);
-  const titleId = `group-title-${folderId}`;
-  const bodyId = `group-body-${folderId}`;
+  const chips = kind === 'direct' ? [] : folderChips(snapshot, folderId);
+  const groupKey = `${kind}:${folderId}`;
+  const titleId = `group-title-${groupKey}`;
+  const bodyId = `group-body-${groupKey}`;
   return (
     <section
       className={collapsed ? 'group group--collapsed' : 'group'}
       data-folder-id={folderId}
-      data-kind={isDirect ? 'direct' : 'folder'}
+      data-kind={kind}
       aria-labelledby={titleId}
     >
       <header className="group__header">
@@ -63,9 +52,9 @@ export const FolderGroupSection = memo(function FolderGroupSection({
           type="button"
           className="group__toggle"
           aria-expanded={!collapsed}
-          aria-controls={bodyId}
+          aria-controls={collapsed ? undefined : bodyId}
           aria-label={collapsed ? `展开${folder.displayName}` : `收起${folder.displayName}`}
-          onClick={() => onToggle(folderId)}
+          onClick={() => onToggle(groupKey)}
         >
           <ChevronIcon className={collapsed ? 'chevron' : 'chevron chevron--expanded'} />
         </button>

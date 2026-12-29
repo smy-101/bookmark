@@ -16,7 +16,6 @@ export const Toolbar = memo(function Toolbar({ sidebarCollapsed, onToggleSidebar
         className="toolbar__button toolbar__sidebar-toggle"
         aria-label={label}
         title={label}
-        aria-pressed={sidebarCollapsed}
         onClick={onToggleSidebar}
       >
         <SidebarIcon />

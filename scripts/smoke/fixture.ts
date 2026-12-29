@@ -172,8 +172,18 @@ export const EXPECTED_BAR_VIEW_CARDS: readonly ExpectedCard[] = [
   },
 ];
 
+/** 票 04 冒烟：夹具里的文件夹名（run.ts 点击 / 断言时引用，改名只改这里）。 */
+export const FIXTURE_FOLDER_NAMES = {
+  bar: '书签栏',
+  other: '其他书签',
+  work: '工作',
+  tools: '工具',
+  frontend: '前端',
+  temporaryEmpty: '临时空文件夹',
+} as const;
+
 /** 票 04 冒烟的期望值：侧栏显示的根文件夹（夹具里「移动设备书签」为空，不显示）。 */
-export const EXPECTED_SIDEBAR_ROOTS: readonly string[] = ['书签栏', '其他书签'];
+export const EXPECTED_SIDEBAR_ROOTS: readonly string[] = [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.other];
 
 export interface ExpectedGroup {
   readonly name: string;
@@ -186,31 +196,47 @@ export interface ExpectedGroup {
 
 /** 票 04 冒烟：书签栏视图的分组（第一组是书签栏直属书签，之后「工作」「工具」各一组）。 */
 export const EXPECTED_BAR_GROUPS: readonly ExpectedGroup[] = [
-  { name: '书签栏', kind: 'direct', count: 5, chips: [] },
-  { name: '工作', kind: 'folder', count: 3, chips: [] },
-  { name: '工具', kind: 'folder', count: 1, chips: [{ name: '前端', count: 2 }] },
+  { name: FIXTURE_FOLDER_NAMES.bar, kind: 'direct', count: 5, chips: [] },
+  { name: FIXTURE_FOLDER_NAMES.work, kind: 'folder', count: 3, chips: [] },
+  {
+    name: FIXTURE_FOLDER_NAMES.tools,
+    kind: 'folder',
+    count: 1,
+    chips: [{ name: FIXTURE_FOLDER_NAMES.frontend, count: 2 }],
+  },
 ];
 
 /** 票 04 冒烟：进入芯片「前端」后的分组（只有当前文件夹一组直属书签）。 */
 export const EXPECTED_FRONTEND_GROUPS: readonly ExpectedGroup[] = [
-  { name: '前端', kind: 'direct', count: 2, chips: [] },
+  { name: FIXTURE_FOLDER_NAMES.frontend, kind: 'direct', count: 2, chips: [] },
 ];
 
 /** 票 04 冒烟：进入「工具」后的分组。 */
 export const EXPECTED_TOOLS_GROUPS: readonly ExpectedGroup[] = [
-  { name: '工具', kind: 'direct', count: 1, chips: [] },
-  { name: '前端', kind: 'folder', count: 2, chips: [] },
+  { name: FIXTURE_FOLDER_NAMES.tools, kind: 'direct', count: 1, chips: [] },
+  { name: FIXTURE_FOLDER_NAMES.frontend, kind: 'folder', count: 2, chips: [] },
 ];
 
 /** 票 04 冒烟：进入芯片「前端」后侧栏应显示的行（祖先自动展开）。 */
-export const EXPECTED_FRONTEND_SIDEBAR_ROWS: readonly string[] = ['书签栏', '工作', '工具', '前端', '其他书签'];
+export const EXPECTED_FRONTEND_SIDEBAR_ROWS: readonly string[] = [
+  FIXTURE_FOLDER_NAMES.bar,
+  FIXTURE_FOLDER_NAMES.work,
+  FIXTURE_FOLDER_NAMES.tools,
+  FIXTURE_FOLDER_NAMES.frontend,
+  FIXTURE_FOLDER_NAMES.other,
+];
 
 /** 票 04 冒烟：进入「工具」后侧栏应显示的行（离开「前端」后它的子行收回）。 */
-export const EXPECTED_TOOLS_SIDEBAR_ROWS: readonly string[] = ['书签栏', '工作', '工具', '其他书签'];
+export const EXPECTED_TOOLS_SIDEBAR_ROWS: readonly string[] = [
+  FIXTURE_FOLDER_NAMES.bar,
+  FIXTURE_FOLDER_NAMES.work,
+  FIXTURE_FOLDER_NAMES.tools,
+  FIXTURE_FOLDER_NAMES.other,
+];
 
 /** 票 04 冒烟：进入「其他书签」后的分组。 */
 export const EXPECTED_OTHER_GROUPS: readonly ExpectedGroup[] = [
-  { name: '其他书签', kind: 'direct', count: 2, chips: [] },
+  { name: FIXTURE_FOLDER_NAMES.other, kind: 'direct', count: 2, chips: [] },
 ];
 
 /** 票 04 冒烟：当前文件夹被删除后的回退提示。 */

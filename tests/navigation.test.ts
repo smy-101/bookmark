@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBookmarkSnapshot } from '~/src/domain/snapshot';
 import type { RawBookmarkNode } from '~/src/domain/raw-tree';
-import { folderGroups, isEmptyFolder, sidebarRootFolderIds, sidebarRows } from '~/src/domain/navigation';
+import { folderChips, folderGroups, isEmptyFolder, sidebarRootFolderIds, sidebarRows } from '~/src/domain/navigation';
 
 /**
  * 一棵多级书签树：书签栏有直属书签和两个子文件夹，「工具」下还有「前端」，「前端」下还有「深度」；
@@ -115,10 +115,10 @@ describe('侧栏树的行', () => {
 describe('主视图的分组', () => {
   it('第一组是当前文件夹的直属书签，没有芯片；之后每个子文件夹按 Chrome 顺序各一组', () => {
     const groups = folderGroups(snapshot, '1');
-    expect(groups.map((group) => [group.folderId, group.displayName, group.isDirect])).toEqual([
-      ['1', '书签栏', true],
-      ['12', '工作', false],
-      ['13', '工具', false],
+    expect(groups.map((group) => [group.folderId, group.displayName, group.kind])).toEqual([
+      ['1', '书签栏', 'direct'],
+      ['12', '工作', 'folder'],
+      ['13', '工具', 'folder'],
     ]);
     expect(groups[0]?.bookmarks.map((bookmark) => bookmark.id)).toEqual(['11']);
     expect(groups[0]?.chips).toEqual([]);
@@ -137,9 +137,9 @@ describe('主视图的分组', () => {
 
   it('进入子文件夹后同样先排直属书签，再接它自己的子文件夹分组', () => {
     const groups = folderGroups(snapshot, '13');
-    expect(groups.map((group) => [group.folderId, group.isDirect])).toEqual([
-      ['13', true],
-      ['14', false],
+    expect(groups.map((group) => [group.folderId, group.kind])).toEqual([
+      ['13', 'direct'],
+      ['14', 'folder'],
     ]);
     expect(groups[1]?.bookmarks.map((bookmark) => bookmark.id)).toEqual(['141', '142']);
     expect(groups[1]?.chips).toEqual([{ id: '15', displayName: '深度', bookmarkCount: 1 }]);
@@ -147,6 +147,12 @@ describe('主视图的分组', () => {
 
   it('文件夹不存在时没有分组', () => {
     expect(folderGroups(snapshot, 'missing')).toEqual([]);
+  });
+
+  it('芯片单独可用：一个文件夹更深一层子文件夹与共含书签数', () => {
+    expect(folderChips(snapshot, '13')).toEqual([{ id: '14', displayName: '前端', bookmarkCount: 3 }]);
+    expect(folderChips(snapshot, '12')).toEqual([]);
+    expect(folderChips(snapshot, 'missing')).toEqual([]);
   });
 
   it('没有直属书签也没有子文件夹才算空文件夹；只有子文件夹不算空', () => {

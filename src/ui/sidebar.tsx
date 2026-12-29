@@ -11,30 +11,27 @@ interface SidebarProps {
   readonly collapsed: boolean;
 }
 
-const AUTO_KEY_SEPARATOR = '\u0000';
-
 /**
  * 侧栏：每个根文件夹一棵树，点一行切换当前文件夹。
  * 展开集合只在内存：生效的展开集合 = 用户手动展开的集合 + 当前文件夹的祖先（自动展开、离开后自然收回）。
  */
 export function Sidebar({ snapshot, currentFolderId, onSelectFolder, collapsed }: SidebarProps): JSX.Element {
   const [manualExpanded, setManualExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  // 祖先的 id 拼成键：切换文件夹时键才变，当前文件夹的祖先自动展开、离开后自动收回。
-  const autoAncestorsKey = useMemo(() => {
-    if (snapshot === null || currentFolderId === null) return '';
+  // 当前文件夹的祖先（不含当前文件夹自己）：自动展开，离开后自然收回。
+  const autoAncestors = useMemo(() => {
+    if (snapshot === null || currentFolderId === null) return [];
     return snapshot
       .ancestors(currentFolderId)
       .slice(0, -1)
-      .map((folder) => folder.id)
-      .join(AUTO_KEY_SEPARATOR);
+      .map((folder) => folder.id);
   }, [snapshot, currentFolderId]);
 
   const expandedIds = useMemo(() => {
-    if (autoAncestorsKey === '') return manualExpanded;
+    if (autoAncestors.length === 0) return manualExpanded;
     const next = new Set(manualExpanded);
-    for (const id of autoAncestorsKey.split(AUTO_KEY_SEPARATOR)) next.add(id);
+    for (const id of autoAncestors) next.add(id);
     return next;
-  }, [manualExpanded, autoAncestorsKey]);
+  }, [manualExpanded, autoAncestors]);
 
   const rows = useMemo(
     () => (snapshot === null ? [] : sidebarRows(snapshot, expandedIds, currentFolderId)),
@@ -42,12 +39,12 @@ export function Sidebar({ snapshot, currentFolderId, onSelectFolder, collapsed }
   );
 
   const treeRef = useRef<HTMLDivElement>(null);
-  // 当前文件夹行滚动到可见：要等祖先的子行按展开集合渲染出来之后再滚。
+  // 当前文件夹行滚动到可见：行是按展开集合同步渲染的，切换文件夹当帧就能滚到位。
   useLayoutEffect(() => {
     if (collapsed || currentFolderId === null) return;
     const row = treeRef.current?.querySelector(`[data-folder-id="${CSS.escape(currentFolderId)}"]`);
     row?.scrollIntoView({ block: 'nearest' });
-  }, [collapsed, currentFolderId, expandedIds, snapshot]);
+  }, [collapsed, currentFolderId]);
 
   const handleToggle = useCallback((folderId: string) => {
     setManualExpanded((current) => {
@@ -71,6 +68,7 @@ export function Sidebar({ snapshot, currentFolderId, onSelectFolder, collapsed }
             hasChildren={row.hasChildren}
             expanded={row.expanded}
             current={row.current}
+            lockedOpen={autoAncestors.includes(row.folderId)}
             onSelect={onSelectFolder}
             onToggle={handleToggle}
           />

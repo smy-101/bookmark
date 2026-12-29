@@ -86,11 +86,11 @@ function FolderHeader({
  */
 export function MainView({ state, currentFolder, onRetry, onSelectFolder }: MainViewProps): JSX.Element {
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleGroup = useCallback((folderId: string) => {
+  const toggleGroup = useCallback((groupKey: string) => {
     setCollapsedGroups((current) => {
       const next = new Set(current);
-      if (next.has(folderId)) next.delete(folderId);
-      else next.add(folderId);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
       return next;
     });
   }, []);
@@ -110,11 +110,11 @@ export function MainView({ state, currentFolder, onRetry, onSelectFolder }: Main
         <div className="groups">
           {folderGroups(snapshot, currentFolder.id).map((group) => (
             <FolderGroupSection
-              key={group.folderId}
+              key={`${group.kind}:${group.folderId}`}
               snapshot={snapshot}
               folderId={group.folderId}
-              isDirect={group.isDirect}
-              collapsed={collapsedGroups.has(group.folderId)}
+              kind={group.kind}
+              collapsed={collapsedGroups.has(`${group.kind}:${group.folderId}`)}
               onToggle={toggleGroup}
               onEnterFolder={onSelectFolder}
             />

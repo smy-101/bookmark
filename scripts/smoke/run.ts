@@ -27,6 +27,7 @@ import {
   EXPECTED_TOOLS_GROUPS,
   EXPECTED_TOOLS_SIDEBAR_ROWS,
   FAVICON_PROBE_PAGE_URL,
+  FIXTURE_FOLDER_NAMES,
   SMOKE_CREATED_BOOKMARK,
   SMOKE_CREATED_CARD,
   buildBookmarksFile,
@@ -548,7 +549,7 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   const state = loaded ?? page;
   checks.add(`document.title 是「${PAGE_TITLE}」`, state.title === PAGE_TITLE, state.title || undefined);
   // Edge 把根文件夹叫「收藏夹栏」，界面应显示简体中文默认名「书签栏」。
-  checks.add('主视图标题是当前文件夹「书签栏」', state.h1 === '书签栏', state.h1 ?? '(没有 h1)');
+  checks.add('主视图标题是当前文件夹「书签栏」', state.h1 === FIXTURE_FOLDER_NAMES.bar, state.h1 ?? '(没有 h1)');
   checks.add('界面语言是 zh-CN', state.lang === 'zh-CN', state.lang);
 
   await assertRuntimeManifest(cdp, sessionId, checks, fileSignature);
@@ -1251,8 +1252,8 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     initialSidebar.ok && JSON.stringify(rootNames) === JSON.stringify(EXPECTED_SIDEBAR_ROOTS),
     JSON.stringify({ hasTree: initialSidebar.probe?.hasTree, rootNames }),
   );
-  const barRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === '书签栏');
-  const otherRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === '其他书签');
+  const barRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === FIXTURE_FOLDER_NAMES.bar);
+  const otherRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === FIXTURE_FOLDER_NAMES.other);
   checks.add(
     '当前文件夹「书签栏」在侧栏高亮（aria-current）、有展开箭头并滚动到可见',
     barRow?.current === true && barRow.inTreeView && barRow.hasToggle,
@@ -1270,13 +1271,13 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     groups.ok,
     JSON.stringify(groups.value?.map((group) => [group.name, group.kind, group.count])),
   );
-  const chip = groups.value?.find((group) => group.name === '工具')?.chips[0];
+  const chip = groups.value?.find((group) => group.name === FIXTURE_FOLDER_NAMES.tools)?.chips[0];
   checks.add(
     '「工具」分组里的芯片「前端」文案含共含书签数 2（可见数字与 aria-label 都有）',
     chip !== undefined &&
-      chip.name === '前端' &&
+      chip.name === FIXTURE_FOLDER_NAMES.frontend &&
       chip.count === 2 &&
-      chip.label.includes('前端') &&
+      chip.label.includes(FIXTURE_FOLDER_NAMES.frontend) &&
       chip.label.includes('2'),
     JSON.stringify(chip),
   );
@@ -1285,21 +1286,21 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   checks.add(
     '主视图头部的面包屑是当前路径「书签栏」，当前项不可点',
     crumbs !== undefined &&
-      JSON.stringify(crumbs.items) === JSON.stringify(['书签栏']) &&
+      JSON.stringify(crumbs.items) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]) &&
       crumbs.links.length === 0 &&
-      crumbs.current === '书签栏',
+      crumbs.current === FIXTURE_FOLDER_NAMES.bar,
     JSON.stringify(crumbs),
   );
 
   await assertGridLayout(cdp, sessionId, checks);
 
-  const collapseClicked = await clickExpression(cdp, sessionId, groupToggleExpression('工具'));
+  const collapseClicked = await clickExpression(cdp, sessionId, groupToggleExpression(FIXTURE_FOLDER_NAMES.tools));
   const collapsed = await waitForGroups(
     cdp,
     sessionId,
     (value) => {
-      const tools = value.find((group) => group.name === '工具');
-      const bar = value.find((group) => group.name === '书签栏');
+      const tools = value.find((group) => group.name === FIXTURE_FOLDER_NAMES.tools);
+      const bar = value.find((group) => group.name === FIXTURE_FOLDER_NAMES.bar);
       return tools !== undefined && tools.cardTitles.length === 0 && tools.chips.length === 0 && (bar?.cardTitles.length ?? 0) > 0;
     },
     1_500,
@@ -1309,7 +1310,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     collapseClicked && collapsed.ok,
     JSON.stringify(collapsed.value?.map((group) => [group.name, group.cardTitles.length])),
   );
-  await clickExpression(cdp, sessionId, groupToggleExpression('工具'));
+  await clickExpression(cdp, sessionId, groupToggleExpression(FIXTURE_FOLDER_NAMES.tools));
   await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 1_500);
 
   const layoutBefore = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
@@ -1334,9 +1335,15 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   );
   checks.add('再次点侧栏开关展开侧栏，侧栏恢复且不再 inert', shown.ok, JSON.stringify(shown.value));
 
-  const chipClicked = await clickExpression(cdp, sessionId, chipExpression('前端'));
-  const frontH1 = await waitForH1(cdp, sessionId, '前端', 1_500);
-  const frontCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['书签栏', '工具', '前端'], ['书签栏', '工具'], 1_500);
+  const chipClicked = await clickExpression(cdp, sessionId, chipExpression(FIXTURE_FOLDER_NAMES.frontend));
+  const frontH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.frontend, 1_500);
+  const frontCrumbs = await waitForBreadcrumbs(
+    cdp,
+    sessionId,
+    [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.tools, FIXTURE_FOLDER_NAMES.frontend],
+    [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.tools],
+    1_500,
+  );
   checks.add(
     '点芯片「前端」进入该文件夹：主视图标题变为「前端」，面包屑显示祖先路径且祖先可点',
     chipClicked && frontH1.ok && frontCrumbs.ok,
@@ -1353,9 +1360,9 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     sessionId,
     (probe) =>
       JSON.stringify(sidebarNames(probe)) === JSON.stringify(EXPECTED_FRONTEND_SIDEBAR_ROWS) &&
-      probe.rows.some((row) => row.name === '前端' && row.current && row.inTreeView) &&
-      probe.rows.some((row) => row.name === '书签栏' && row.expanded === 'true') &&
-      probe.rows.some((row) => row.name === '工具' && row.expanded === 'true'),
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.frontend && row.current && row.inTreeView) &&
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.bar && row.expanded === 'true') &&
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.tools && row.expanded === 'true'),
     2_000,
   );
   checks.add(
@@ -1363,7 +1370,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     frontSidebar.ok,
     JSON.stringify(frontSidebar.probe?.rows.map((row) => [row.name, row.level, row.current, row.expanded, row.inTreeView])),
   );
-  const frontId = frontSidebar.probe?.rows.find((row) => row.name === '前端')?.id ?? '';
+  const frontId = frontSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.frontend)?.id ?? '';
   const storedAfterChip = await readStoredFolder(cdp, sessionId);
   checks.add(
     '切换文件夹时把该文件夹写入 localStorage 作为上次浏览的文件夹',
@@ -1372,9 +1379,15 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   );
   await screenshot(cdp, sessionId, 'newtab-folder.png');
 
-  const crumbClicked = await clickExpression(cdp, sessionId, breadcrumbLinkExpression('工具'));
-  const toolsH1 = await waitForH1(cdp, sessionId, '工具', 1_500);
-  const toolsCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['书签栏', '工具'], ['书签栏'], 1_500);
+  const crumbClicked = await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.tools));
+  const toolsH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.tools, 1_500);
+  const toolsCrumbs = await waitForBreadcrumbs(
+    cdp,
+    sessionId,
+    [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.tools],
+    [FIXTURE_FOLDER_NAMES.bar],
+    1_500,
+  );
   checks.add(
     '点面包屑里的祖先「工具」进入该文件夹',
     crumbClicked && toolsH1.ok && toolsCrumbs.ok,
@@ -1398,15 +1411,15 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     JSON.stringify(sidebarNames(toolsSidebar.probe)),
   );
 
-  await clickExpression(cdp, sessionId, breadcrumbLinkExpression('书签栏'));
-  const backH1 = await waitForH1(cdp, sessionId, '书签栏', 1_500);
+  await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.bar));
+  const backH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
   checks.add('点面包屑「书签栏」回到书签栏', backH1.ok, String(backH1.value));
   await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
 
-  const otherClicked = await clickExpression(cdp, sessionId, sidebarRowExpression('其他书签'));
-  const otherH1 = await waitForH1(cdp, sessionId, '其他书签', 1_500);
+  const otherClicked = await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.other));
+  const otherH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.other, 1_500);
   const otherGroups = await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_OTHER_GROUPS), 1_500);
-  const otherCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['其他书签'], [], 1_500);
+  const otherCrumbs = await waitForBreadcrumbs(cdp, sessionId, [FIXTURE_FOLDER_NAMES.other], [], 1_500);
   checks.add(
     '通过 CDP 点侧栏行「其他书签」切换当前文件夹：主视图标题、分组、面包屑都跟着变',
     otherClicked && otherH1.ok && otherGroups.ok && otherCrumbs.ok,
@@ -1419,7 +1432,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     otherId !== '' && storedAfterRow === otherId,
     `localStorage=${JSON.stringify(storedAfterRow)}，其他书签 id=${otherId}`,
   );
-  await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === '其他书签' && row.current), 2_000);
+  await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.other && row.current), 2_000);
 
   await evaluate(cdp, sessionId, 'window.__smokeReloadMarker = 1');
   await cdp.send('Page.reload', {}, sessionId);
@@ -1427,7 +1440,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     cdp,
     sessionId,
     `document.readyState === 'complete' && window.__smokeReloadMarker === undefined ? (document.querySelector('h1')?.textContent ?? null) : null`,
-    (value) => value === '其他书签',
+    (value) => value === FIXTURE_FOLDER_NAMES.other,
     10_000,
   );
   checks.add(
@@ -1435,16 +1448,18 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     reloaded.ok,
     JSON.stringify(reloaded.value),
   );
-  await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === '其他书签' && row.current), 2_000);
+  await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.other && row.current), 2_000);
 
-  await clickExpression(cdp, sessionId, sidebarRowExpression('书签栏'));
-  const barH1 = await waitForH1(cdp, sessionId, '书签栏', 1_500);
+  await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.bar));
+  const barH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
   await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
-  const expandClicked = await clickExpression(cdp, sessionId, sidebarRowToggleExpression('书签栏'));
+  const expandClicked = await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.bar));
   const expandedSidebar = await waitForSidebar(
     cdp,
     sessionId,
-    (probe) => probe.rows.some((row) => row.name === '工作') && probe.rows.some((row) => row.name === '工具'),
+    (probe) =>
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.work) &&
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.tools),
     2_000,
   );
   checks.add(
@@ -1452,32 +1467,43 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     barH1.ok && expandClicked && expandedSidebar.ok,
     JSON.stringify(sidebarNames(expandedSidebar.probe)),
   );
-  const workClicked = await clickExpression(cdp, sessionId, sidebarRowExpression('工作'));
-  const workH1 = await waitForH1(cdp, sessionId, '工作', 1_500);
-  const workCrumbs = await waitForBreadcrumbs(cdp, sessionId, ['书签栏', '工作'], ['书签栏'], 1_500);
+  const workClicked = await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.work));
+  const workH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.work, 1_500);
+  const workCrumbs = await waitForBreadcrumbs(
+    cdp,
+    sessionId,
+    [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.work],
+    [FIXTURE_FOLDER_NAMES.bar],
+    1_500,
+  );
   checks.add(
     '点子文件夹行「工作」进入它，面包屑显示两级路径',
     workClicked && workH1.ok && workCrumbs.ok,
     JSON.stringify({ h1: workH1.value, crumbs: workCrumbs.value }),
   );
 
-  const barId = expandedSidebar.probe?.rows.find((row) => row.name === '书签栏')?.id ?? '';
+  const barId = expandedSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.id ?? '';
   const tempFolderId = await evaluate<string>(
     cdp,
     sessionId,
     `(async () => {
-      const node = await chrome.bookmarks.create({ parentId: ${JSON.stringify(barId)}, title: '临时空文件夹' });
+      const node = await chrome.bookmarks.create({ parentId: ${JSON.stringify(barId)}, title: ${JSON.stringify(FIXTURE_FOLDER_NAMES.temporaryEmpty)} });
       return node.id;
     })()`,
   );
-  const tempRow = await waitForSidebar(cdp, sessionId, (probe) => probe.rows.some((row) => row.name === '临时空文件夹'), 2_000);
+  const tempRow = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.temporaryEmpty),
+    2_000,
+  );
   checks.add(
     '在 Chrome 里新建的空文件夹实时出现在侧栏',
     typeof tempFolderId === 'string' && tempFolderId !== '' && tempRow.ok,
     String(tempFolderId),
   );
-  const tempClicked = await clickExpression(cdp, sessionId, sidebarRowExpression('临时空文件夹'));
-  const tempH1 = await waitForH1(cdp, sessionId, '临时空文件夹', 1_500);
+  const tempClicked = await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.temporaryEmpty));
+  const tempH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.temporaryEmpty, 1_500);
   const emptyText = await waitForExpression<string | null>(
     cdp,
     sessionId,
@@ -1493,7 +1519,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   );
 
   await evaluate(cdp, sessionId, `chrome.bookmarks.removeTree(${JSON.stringify(tempFolderId ?? '')})`);
-  const fallbackH1 = await waitForH1(cdp, sessionId, '书签栏', 2_000);
+  const fallbackH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 2_000);
   const toast = await waitForExpression<unknown>(
     cdp,
     sessionId,
@@ -1511,8 +1537,8 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     cdp,
     sessionId,
     (probe) =>
-      probe.rows.some((row) => row.name === '书签栏' && row.current) &&
-      !probe.rows.some((row) => row.name === '临时空文件夹'),
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.bar && row.current) &&
+      !probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.temporaryEmpty),
     2_000,
   );
   checks.add(
