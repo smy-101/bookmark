@@ -4,7 +4,9 @@ import { bookmarkSource } from '~/src/platform/chrome/bookmarks';
 import { useBookmarkSync } from '~/src/hooks/use-bookmark-sync';
 import { useCurrentFolder } from '~/src/hooks/use-current-folder';
 import { usePageShortcuts } from '~/src/hooks/use-page-shortcuts';
+import { usePinyinIndex } from '~/src/hooks/use-pinyin-search';
 import { useSearchPanel } from '~/src/hooks/use-search-panel';
+import { createPinyinController } from '~/src/search/pinyin-controller';
 import { buildSearchIndex } from '~/src/search/search-index';
 import { MainView } from '~/src/ui/main-view';
 import { SearchPanel } from '~/src/ui/search-panel';
@@ -15,6 +17,9 @@ import { Toolbar } from '~/src/ui/toolbar';
 /** 页面级的同步协调器：模块加载时创建，挂载后 start()，所有状态从它这里来。 */
 const coordinator = createSyncCoordinator(bookmarkSource);
 
+/** 页面级的拼音索引控制器：只在出现搜索意图时按需加载拼音库。 */
+const pinyinController = createPinyinController();
+
 /** 当前文件夹被删除时回退到书签栏的提示文案（spec 用户故事 23）。 */
 const FOLDER_DELETED_MESSAGE = '该文件夹已被删除';
 
@@ -24,10 +29,20 @@ export function App() {
   const { folder: currentFolder, missingFolderId, selectFolder, dismissMissing } = useCurrentFolder(snapshot);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const toggleSidebar = useCallback(() => setSidebarCollapsed((collapsed) => !collapsed), []);
-  // 搜索索引随快照整体重建（基础层在快照提交时立刻构建）。
-  const searchIndex = useMemo(() => (snapshot === null ? null : buildSearchIndex(snapshot)), [snapshot]);
+  const pinyin = usePinyinIndex(pinyinController, snapshot);
+  // 拼音层只在就绪且对应同一 revision 时追加；搜索索引随快照或拼音层整体重建。
+  const pinyinLayer = snapshot !== null && pinyin.layer !== null && pinyin.revision === snapshot.revision ? pinyin.layer : null;
+  const searchIndex = useMemo(
+    () => (snapshot === null ? null : buildSearchIndex(snapshot, pinyinLayer === null ? [] : [pinyinLayer])),
+    [snapshot, pinyinLayer],
+  );
   const { session: searchSession, openPanel, closePanel, openResult } = useSearchPanel(snapshot);
-  usePageShortcuts(openPanel);
+  // 打开搜索面板（`/` 或点工具栏搜索框）也算搜索意图，触发拼音库按需加载。
+  const handleOpenSearch = useCallback(() => {
+    pinyinController.requestLoad();
+    openPanel();
+  }, [openPanel]);
+  usePageShortcuts(handleOpenSearch);
 
   return (
     <div className="app">
@@ -38,7 +53,12 @@ export function App() {
         collapsed={sidebarCollapsed}
       />
       <div className="main">
-        <Toolbar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} onOpenSearch={openPanel} />
+        <Toolbar
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+          onOpenSearch={handleOpenSearch}
+          onSearchIntent={pinyinController.requestLoad}
+        />
         <div className="content">
           <MainView
             state={state}
@@ -52,6 +72,7 @@ export function App() {
         <SearchPanel
           snapshot={snapshot}
           index={searchIndex}
+          pinyinStatus={pinyin.status}
           session={searchSession}
           onClose={closePanel}
           onOpenResult={openResult}

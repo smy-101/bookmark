@@ -14,14 +14,17 @@ import { folderPath } from '~/src/domain/navigation';
 import type { BookmarkSnapshot } from '~/src/domain/snapshot';
 import type { UnopenableReason } from '~/src/domain/url';
 import type { OpenResultOptions } from '~/src/hooks/use-search-panel';
+import type { PinyinLoadState } from '~/src/search/pinyin-controller';
 import { SEARCH_RESULT_LIMIT, type SearchIndex, type SearchResult } from '~/src/search/search-index';
 import { SearchIcon } from './icons';
 import { SearchResultRow, searchOptionId } from './search-result-row';
-import { SEARCH_PLACEHOLDER, SEARCH_SHORTCUT_HINTS } from './search-text';
+import { PINYIN_LOADING_TEXT, SEARCH_PLACEHOLDER, SEARCH_SHORTCUT_HINTS } from './search-text';
 
 interface SearchPanelProps {
   readonly snapshot: BookmarkSnapshot | null;
   readonly index: SearchIndex | null;
+  /** 拼音索引加载状态：loading 时状态栏提示加载中，就绪后索引变化会让查询自动重跑。 */
+  readonly pinyinStatus: PinyinLoadState;
   /** 本次打开面板的会话号；打开结果时带给外层核对。 */
   readonly session: number;
   readonly onClose: () => void;
@@ -48,7 +51,14 @@ const EMPTY_RESULT: SearchResult = { ids: [], truncated: false };
  * 搜索面板：原生 `<dialog>` 模态，输入即搜全部书签的标题与域名（含端口），键盘选择、回车打开。
  * 输入法保护：isComposing、keyCode === 229、compositionend 之后 35 ms 内的 Enter / Esc 一律忽略。
  */
-export function SearchPanel({ snapshot, index, session, onClose, onOpenResult }: SearchPanelProps): JSX.Element {
+export function SearchPanel({
+  snapshot,
+  index,
+  pinyinStatus,
+  session,
+  onClose,
+  onOpenResult,
+}: SearchPanelProps): JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -104,11 +114,12 @@ export function SearchPanel({ snapshot, index, session, onClose, onOpenResult }:
   }, [selectedId]);
 
   const statusText = useMemo(() => {
+    if (pinyinStatus === 'loading') return PINYIN_LOADING_TEXT;
     if (query.trim() === '') return '找到 0 条结果';
     if (rows.length === 0) return '没有找到';
     if (searchResult.truncated) return `仅显示前 ${SEARCH_RESULT_LIMIT} 条，请继续输入`;
     return `找到 ${rows.length} 条结果`;
-  }, [query, rows.length, searchResult.truncated]);
+  }, [pinyinStatus, query, rows.length, searchResult.truncated]);
 
   const handleOpen = useCallback(
     (bookmarkId: string, background: boolean) => {

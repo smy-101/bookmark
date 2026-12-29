@@ -297,6 +297,7 @@ export const EXPECTED_SEARCH_RESULTS: readonly ExpectedSearchResult[] = [
 
 /** 票 05 冒烟：搜索面板状态栏文案。 */
 export const EXPECTED_SEARCH_STATUS = {
+  emptyQuery: '找到 0 条结果',
   count: `找到 ${EXPECTED_SEARCH_RESULTS.length} 条结果`,
   empty: '没有找到',
   truncated: '仅显示前 100 条，请继续输入',
@@ -304,6 +305,24 @@ export const EXPECTED_SEARCH_STATUS = {
 
 /** 票 05 冒烟：状态栏右侧固定快捷键提示必须包含的按键。 */
 export const EXPECTED_SEARCH_SHORTCUT_KEYS: readonly string[] = ['↑', '↓', 'Enter', 'Ctrl/⌘+Enter', 'Esc'];
+
+/** 票 06 冒烟：拼音索引加载期间状态栏文案。 */
+export const EXPECTED_PINYIN_LOADING_TEXT = '拼音索引加载中…';
+
+/** 票 06 冒烟：拼音搜索查询（首字母、混输）与唯一命中结果（夹具里「小红书」直接挂在书签栏下）。 */
+export const EXPECTED_PINYIN_QUERIES = {
+  initials: 'xhs',
+  mixed: 'xiaohs',
+} as const;
+
+export const EXPECTED_PINYIN_RESULT: ExpectedSearchResult = {
+  title: '小红书',
+  host: 'xiaohongshu.com',
+  path: '书签栏',
+  url: 'https://www.xiaohongshu.com/',
+};
+
+export const EXPECTED_PINYIN_COUNT_STATUS = '找到 1 条结果';
 
 // ---------------------------------------------------------------------------
 // 转成 Chrome `Bookmarks` 文件格式（components/bookmarks/browser/bookmark_codec.cc）。

@@ -8,7 +8,7 @@
  *
  * 每张票在自己的位置追加断言；夹具见 ./fixture.ts。
  */
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CdpClient } from './cdp.ts';
@@ -24,6 +24,10 @@ import {
   EXPECTED_GRID_COLUMNS,
   EXPECTED_LAST_FOLDER_KEY,
   EXPECTED_OTHER_GROUPS,
+  EXPECTED_PINYIN_COUNT_STATUS,
+  EXPECTED_PINYIN_LOADING_TEXT,
+  EXPECTED_PINYIN_QUERIES,
+  EXPECTED_PINYIN_RESULT,
   EXPECTED_SEARCH_NO_MATCH_QUERY,
   EXPECTED_SEARCH_PLACEHOLDER,
   EXPECTED_SEARCH_QUERY,
@@ -259,6 +263,71 @@ async function assertManifestFile(checks: Checks): Promise<ManifestSignature> {
   }
 
   return manifestSignature(manifest);
+}
+
+// ---------------------------------------------------------------------------
+// 票 06：拼音库构建产物
+// ---------------------------------------------------------------------------
+
+/** pinyin-pro 打包后仍会保留的数据结构字段名：用来确认拼音 chunk 里有它、首屏入口里没有它。 */
+const PINYIN_PRO_MARKERS = ['polyphonic', 'inZhRange', 'finalHead'];
+
+async function pinyinChunkPaths(): Promise<readonly string[]> {
+  const entries = await readdir(path.join(EXT_DIR, 'chunks')).catch(() => [] as string[]);
+  return entries
+    .filter((name) => name.startsWith('pinyin-') && name.endsWith('.js'))
+    .map((name) => `/chunks/${name}`)
+    .sort();
+}
+
+function parseHtmlJsAssets(html: string): readonly string[] {
+  const assets = new Set<string>();
+  for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+\.js)"/g)) {
+    if (match[1] !== undefined) assets.add(match[1]);
+  }
+  for (const match of html.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*\bhref="([^"]+\.js)"/g)) {
+    if (match[1] !== undefined) assets.add(match[1]);
+  }
+  for (const match of html.matchAll(/<link\b[^>]*\bhref="([^"]+\.js)"[^>]*\brel="modulepreload"/g)) {
+    if (match[1] !== undefined) assets.add(match[1]);
+  }
+  return [...assets];
+}
+
+async function readExtFile(relativePath: string): Promise<string> {
+  return readFile(path.join(EXT_DIR, relativePath.replace(/^\//, '')), 'utf8').catch(() => '');
+}
+
+async function assertPinyinChunkBuild(checks: Checks): Promise<readonly string[]> {
+  console.log('\n[票 06 拼音库构建产物]');
+  const pinyinChunks = await pinyinChunkPaths();
+  checks.add(
+    '构建产物里有且只有一个独立的拼音 chunk（chunks/pinyin-*.js）',
+    pinyinChunks.length === 1,
+    JSON.stringify(pinyinChunks),
+  );
+  const chunk = pinyinChunks[0];
+  const html = await readExtFile('newtab.html');
+  const firstScreenAssets = parseHtmlJsAssets(html);
+  checks.add(
+    '首屏 newtab.html 不直接引用拼音 chunk（没有 script / modulepreload）',
+    firstScreenAssets.length > 0 && chunk !== undefined && !html.includes(chunk),
+    JSON.stringify({ firstScreenAssets, chunk }),
+  );
+  const entryCode = (await Promise.all(firstScreenAssets.map(readExtFile))).join('\n');
+  const chunkName = chunk === undefined ? '' : path.basename(chunk);
+  checks.add(
+    '首屏入口脚本不包含 pinyin-pro 代码，只通过动态 import 引用拼音 chunk',
+    entryCode.includes(chunkName) && entryCode.includes('import(') && !PINYIN_PRO_MARKERS.some((marker) => entryCode.includes(marker)),
+    `入口字节数=${entryCode.length}，拼音 chunk=${chunkName}`,
+  );
+  const chunkCode = chunk === undefined ? '' : await readExtFile(chunk);
+  checks.add(
+    '拼音 chunk 包含 pinyin-pro（体积 > 100 kB 且含其数据结构标记）',
+    chunkCode.length > 100_000 && PINYIN_PRO_MARKERS.every((marker) => chunkCode.includes(marker)),
+    `字节数=${chunkCode.length}，命中标记=${PINYIN_PRO_MARKERS.filter((marker) => chunkCode.includes(marker)).join(' / ')}`,
+  );
+  return pinyinChunks;
 }
 
 // ---------------------------------------------------------------------------
@@ -510,7 +579,12 @@ function assertQuietPage(events: PageEvents, checks: Checks): void {
   }
 }
 
-async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: ManifestSignature): Promise<void> {
+async function driveNewtab(
+  cdp: CdpClient,
+  checks: Checks,
+  fileSignature: ManifestSignature,
+  pinyinChunks: readonly string[],
+): Promise<void> {
   console.log('\n[新标签页]');
   const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
@@ -559,6 +633,7 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   checks.add('主视图标题是当前文件夹「书签栏」', state.h1 === FIXTURE_FOLDER_NAMES.bar, state.h1 ?? '(没有 h1)');
   checks.add('界面语言是 zh-CN', state.lang === 'zh-CN', state.lang);
 
+  await assertPinyinIdle(cdp, sessionId, checks, pinyinChunks, collector.events);
   await assertRuntimeManifest(cdp, sessionId, checks, fileSignature);
   await assertFixtureLoaded(cdp, sessionId, checks);
   await assertDirectBookmarks(cdp, sessionId, checks);
@@ -566,6 +641,7 @@ async function driveNewtab(cdp: CdpClient, checks: Checks, fileSignature: Manife
   await assertCardContrast(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
   await assertSidebarNavigation(cdp, sessionId, checks);
+  await assertPinyinSearch(cdp, sessionId, checks, pinyinChunks, collector.events);
   await assertSearchPanel(cdp, sessionId, targetId, checks);
   assertQuietPage(collector.events, checks);
 }
@@ -2102,6 +2178,210 @@ async function assertSearchPanel(cdp: CdpClient, sessionId: string, targetId: st
 }
 
 // ---------------------------------------------------------------------------
+// 票 06：拼音搜索与按需加载
+// ---------------------------------------------------------------------------
+
+const RESOURCE_URLS_EXPRESSION = `performance.getEntriesByType('resource').map((entry) => entry.name)`;
+
+const OBSERVE_STATUS_EXPRESSION = `(() => {
+  window.__smokePinyinStatuses = [];
+  const record = () => {
+    const text = document.querySelector('.search-panel__status-text')?.textContent;
+    if (typeof text === 'string' && window.__smokePinyinStatuses.at(-1) !== text) window.__smokePinyinStatuses.push(text);
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  window.__smokeStatusObserver = observer;
+  return true;
+})()`;
+
+const STOP_OBSERVE_STATUS_EXPRESSION = `(() => {
+  window.__smokeStatusObserver?.disconnect();
+  return window.__smokePinyinStatuses ?? [];
+})()`;
+
+function isPinyinResource(url: string, pinyinChunks: readonly string[]): boolean {
+  return (
+    pinyinChunks.some((chunk) => url.endsWith(chunk)) ||
+    /\/chunks\/pinyin-[^/]+\.js(?:[?#].*)?$/.test(url)
+  );
+}
+
+async function readResourceUrls(cdp: CdpClient, sessionId: string): Promise<readonly string[]> {
+  return asStringArray(await evaluate<unknown>(cdp, sessionId, RESOURCE_URLS_EXPRESSION));
+}
+
+/**
+ * 票 06：页面空闲 5 秒不加载拼音 chunk（在第一次搜索意图之前）。
+ * Edge 的扩展页不会把 chrome-extension:// 资源记进 `performance.getEntriesByType('resource')`（返回空数组），
+ * 所以这里同时用它断言「没有拼音资源」，并用 CDP Network 的真实请求记录做交叉验证。
+ */
+async function assertPinyinIdle(
+  cdp: CdpClient,
+  sessionId: string,
+  checks: Checks,
+  pinyinChunks: readonly string[],
+  events: PageEvents,
+): Promise<void> {
+  console.log('\n[票 06 拼音库按需加载：空闲 5 秒不加载]');
+  const before = await readResourceUrls(cdp, sessionId);
+  await sleep(5_000);
+  const after = await readResourceUrls(cdp, sessionId);
+  const pinyinResources = [...before, ...after].filter((url) => isPinyinResource(url, pinyinChunks));
+  const pinyinRequests = events.requests.filter((url) => isPinyinResource(url, pinyinChunks));
+  const entryRequest = events.requests.find((url) => url.endsWith('.js'));
+  checks.add(
+    "页面空闲 5 秒不加载拼音 chunk（performance.getEntriesByType('resource') 与 CDP Network 里都没有拼音资源）",
+    entryRequest !== undefined && pinyinResources.length === 0 && pinyinRequests.length === 0,
+    JSON.stringify({ performanceEntries: after.length, pinyinResources, pinyinRequests, entryRequest }),
+  );
+}
+
+async function waitForNetworkUrl(
+  events: PageEvents,
+  predicate: (url: string) => boolean,
+  timeoutMs: number,
+): Promise<{ readonly ok: boolean; readonly url: string | undefined; readonly elapsedMs: number }> {
+  const startedAt = Date.now();
+  for (;;) {
+    const url = events.requests.find(predicate);
+    if (url !== undefined) return { ok: true, url, elapsedMs: Date.now() - startedAt };
+    if (Date.now() - startedAt >= timeoutMs) return { ok: false, url: undefined, elapsedMs: Date.now() - startedAt };
+    await sleep(50);
+  }
+}
+
+/** 票 06：按 `/` 才加载拼音 chunk；加载中有提示、就绪后自动出结果；`xhs` / `xiaohs` 命中「小红书」；无选中项时 Enter 不做事。 */
+async function assertPinyinSearch(
+  cdp: CdpClient,
+  sessionId: string,
+  checks: Checks,
+  pinyinChunks: readonly string[],
+  events: PageEvents,
+): Promise<void> {
+  console.log('\n[票 06 拼音搜索与按需加载]');
+  const before = await readResourceUrls(cdp, sessionId);
+  checks.add(
+    '按 `/` 之前（页面重新加载后）仍未加载拼音 chunk',
+    !before.some((url) => isPinyinResource(url, pinyinChunks)) &&
+      !events.requests.some((url) => isPinyinResource(url, pinyinChunks)),
+    JSON.stringify({ performanceEntries: before.length, requests: events.requests.filter((url) => url.endsWith('.js')) }),
+  );
+
+  await evaluate(cdp, sessionId, OBSERVE_STATUS_EXPRESSION);
+  await evaluate(
+    cdp,
+    sessionId,
+    `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`,
+  );
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  const opened = await waitForSearchPanel(cdp, sessionId, (probe) => probe.open && probe.focusedInput, 2_000);
+  const loaded = await waitForNetworkUrl(events, (url) => isPinyinResource(url, pinyinChunks), 5_000);
+  const resourcesAfterLoad = await readResourceUrls(cdp, sessionId);
+  const ready = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) => probe.open && probe.status === EXPECTED_SEARCH_STATUS.emptyQuery,
+    5_000,
+  );
+  checks.add(
+    '按 / 打开搜索面板后才请求拼音 chunk（CDP Network 记录到拼音 chunk），加载完成前面板已可用',
+    opened.ok && loaded.ok && ready.ok,
+    JSON.stringify({
+      opened: opened.ok,
+      loaded,
+      ready: ready.probe?.status,
+      performanceEntries: resourcesAfterLoad.length,
+    }),
+  );
+  const statuses = asStringArray(await evaluate<unknown>(cdp, sessionId, STOP_OBSERVE_STATUS_EXPRESSION));
+  checks.add(
+    `拼音索引加载期间状态栏显示「${EXPECTED_PINYIN_LOADING_TEXT}」，就绪后恢复`,
+    statuses.includes(EXPECTED_PINYIN_LOADING_TEXT) && statuses.at(-1) === EXPECTED_SEARCH_STATUS.emptyQuery,
+    JSON.stringify(statuses),
+  );
+
+  await cdp.send('Input.insertText', { text: EXPECTED_PINYIN_QUERIES.initials }, sessionId);
+  const initials = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.inputValue === EXPECTED_PINYIN_QUERIES.initials &&
+      probe.results.length === 1 &&
+      probe.results[0]?.title === EXPECTED_PINYIN_RESULT.title &&
+      probe.status === EXPECTED_PINYIN_COUNT_STATUS,
+    2_000,
+  );
+  const initialRow = initials.probe?.results[0];
+  checks.add(
+    `输入「${EXPECTED_PINYIN_QUERIES.initials}」后出现「${EXPECTED_PINYIN_RESULT.title}」（域名、文件夹路径、图标与默认选中都对）`,
+    initials.ok &&
+      initialRow !== undefined &&
+      initialRow.host === EXPECTED_PINYIN_RESULT.host &&
+      initialRow.path === EXPECTED_PINYIN_RESULT.path &&
+      initialRow.role === 'option' &&
+      initialRow.hasIcon &&
+      initialRow.selected &&
+      initials.probe?.activeDescendant === initialRow.optionId,
+    JSON.stringify(initials.probe),
+  );
+  await screenshot(cdp, sessionId, 'newtab-pinyin-search.png');
+
+  await evaluate(cdp, sessionId, `document.querySelector('input.search-panel__input')?.select() ?? null`);
+  await cdp.send('Input.insertText', { text: EXPECTED_PINYIN_QUERIES.mixed }, sessionId);
+  const mixed = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.inputValue === EXPECTED_PINYIN_QUERIES.mixed &&
+      probe.results.length === 1 &&
+      probe.results[0]?.title === EXPECTED_PINYIN_RESULT.title &&
+      probe.status === EXPECTED_PINYIN_COUNT_STATUS,
+    2_000,
+  );
+  const mixedRow = mixed.probe?.results[0];
+  checks.add(
+    `输入「${EXPECTED_PINYIN_QUERIES.mixed}」（全拼 + 首字母混输）同样出现「${EXPECTED_PINYIN_RESULT.title}」`,
+    mixed.ok &&
+      mixedRow !== undefined &&
+      mixedRow.host === EXPECTED_PINYIN_RESULT.host &&
+      mixedRow.path === EXPECTED_PINYIN_RESULT.path,
+    JSON.stringify({ value: mixed.probe?.inputValue, results: mixed.probe?.results }),
+  );
+
+  await evaluate(cdp, sessionId, `document.querySelector('input.search-panel__input')?.select() ?? null`);
+  await cdp.send('Input.insertText', { text: EXPECTED_SEARCH_NO_MATCH_QUERY }, sessionId);
+  const noResults = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.inputValue === EXPECTED_SEARCH_NO_MATCH_QUERY &&
+      probe.results.length === 0 &&
+      probe.status === EXPECTED_SEARCH_STATUS.empty &&
+      probe.activeDescendant === null,
+    2_000,
+  );
+  const beforeEnter = await pageTargetIds(cdp);
+  await pressKey(cdp, sessionId, ENTER_KEY);
+  await sleep(200);
+  const afterEnter = await pageTargetIds(cdp);
+  const panelAfterEnter = await readSearchPanel(cdp, sessionId);
+  checks.add(
+    '没有选中项时按 Enter 什么都不做（不打开新标签页、面板不关）',
+    noResults.ok && sameTargetIds(beforeEnter, afterEnter) && panelAfterEnter?.open === true,
+    JSON.stringify({
+      noResults: noResults.ok,
+      targetsUnchanged: sameTargetIds(beforeEnter, afterEnter),
+      panelOpen: panelAfterEnter?.open,
+    }),
+  );
+
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const closed = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add('拼音搜索结束后按 Esc 关闭面板', closed.closed, JSON.stringify(closed));
+}
+
+// ---------------------------------------------------------------------------
 // Edge 进程与临时 profile
 // ---------------------------------------------------------------------------
 
@@ -2193,6 +2473,7 @@ async function main(): Promise<number> {
 
   const checks = new Checks();
   const fileSignature = await assertManifestFile(checks);
+  const pinyinChunks = await assertPinyinChunkBuild(checks);
 
   const temp = await windowsTempDir();
   const profile = await createProfile(temp, buildBookmarksFile());
@@ -2212,7 +2493,7 @@ async function main(): Promise<number> {
     const devtools = await waitForDevToolsPort(profile.wsl);
     const cdp = await CdpClient.connect(`ws://127.0.0.1:${devtools.port}${devtools.path}`, 10_000);
     try {
-      await driveNewtab(cdp, checks, fileSignature);
+      await driveNewtab(cdp, checks, fileSignature, pinyinChunks);
       await closeBrowser(cdp);
     } finally {
       cdp.close();
