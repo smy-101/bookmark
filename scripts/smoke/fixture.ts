@@ -245,6 +245,9 @@ export const EXPECTED_FOLDER_DELETED_TOAST = '该文件夹已被删除';
 /** 票 04 冒烟：空文件夹的占位文案。 */
 export const EXPECTED_EMPTY_FOLDER_TEXT = '这个文件夹是空的';
 
+/** 票 04 冒烟：侧栏展开（260px）时卡片网格的列数：1280 视口 3 列、1760 视口 4 列（内容区最大宽 1760 + 最小卡片 300）。 */
+export const EXPECTED_GRID_COLUMNS = { narrow: 3, wide: 4 } as const;
+
 /** 票 04 冒烟：「上次浏览的文件夹」在 localStorage 的键名（spec「偏好与首帧」）。 */
 export const EXPECTED_LAST_FOLDER_KEY = 'bookmark-newtab.last-folder';
 

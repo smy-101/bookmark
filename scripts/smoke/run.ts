@@ -21,6 +21,7 @@ import {
   EXPECTED_FOLDER_DELETED_TOAST,
   EXPECTED_FRONTEND_GROUPS,
   EXPECTED_FRONTEND_SIDEBAR_ROWS,
+  EXPECTED_GRID_COLUMNS,
   EXPECTED_LAST_FOLDER_KEY,
   EXPECTED_OTHER_GROUPS,
   EXPECTED_SIDEBAR_ROOTS,
@@ -1560,8 +1561,11 @@ async function assertGridLayout(cdp: CdpClient, sessionId: string, checks: Check
   const narrow = asRecord(await evaluate<unknown>(cdp, sessionId, GRID_EXPRESSION));
   const narrowColumns = typeof narrow?.['columns'] === 'number' ? narrow['columns'] : -1;
   checks.add(
-    '内容区最大宽 1760px；1280 宽下卡片网格约 3 列且不横向溢出',
-    narrow?.['contentMaxWidth'] === '1760px' && narrowColumns === 3 && typeof narrow['overflow'] === 'number' && narrow['overflow'] <= 0,
+    `内容区最大宽 1760px；1280 宽下卡片网格 ${EXPECTED_GRID_COLUMNS.narrow} 列且不横向溢出`,
+    narrow?.['contentMaxWidth'] === '1760px' &&
+      narrowColumns === EXPECTED_GRID_COLUMNS.narrow &&
+      typeof narrow['overflow'] === 'number' &&
+      narrow['overflow'] <= 0,
     JSON.stringify(narrow),
   );
 
@@ -1573,8 +1577,11 @@ async function assertGridLayout(cdp: CdpClient, sessionId: string, checks: Check
   const wide = asRecord(await evaluate<unknown>(cdp, sessionId, GRID_EXPRESSION));
   const wideColumns = typeof wide?.['columns'] === 'number' ? wide['columns'] : -1;
   checks.add(
-    '窗口变宽到 1760 时列数自动增加且不横向溢出',
-    wideColumns > narrowColumns && typeof wide?.['overflow'] === 'number' && wide['overflow'] <= 0,
+    `窗口变宽到 1760 时列数自动增加到 ${EXPECTED_GRID_COLUMNS.wide} 列且不横向溢出`,
+    wideColumns === EXPECTED_GRID_COLUMNS.wide &&
+      wideColumns > narrowColumns &&
+      typeof wide?.['overflow'] === 'number' &&
+      wide['overflow'] <= 0,
     JSON.stringify({ narrowColumns, wide }),
   );
 

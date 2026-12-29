@@ -14,7 +14,7 @@ Spec: `.scratch/newtab-core/spec.md`（界面结构：侧栏、主视图、分�
 - [x] 主视图头部：当前文件夹图标 + 显示名 + 面包屑（祖先可点，点击进入该文件夹）
 - [x] 分组：第一组是当前文件夹的直属书签（分组头为当前文件夹名）；之后每个子文件夹按 Chrome 顺序一个分组，分组头 = 文件夹图标、名称、直属书签数、折叠按钮；默认展开，折叠状态只在内存；分组体 = 直属书签卡片 + 更深一层子文件夹的芯片（图标、名称、共含书签数，点击进入）
 - [x] 空文件夹显示「这个文件夹是空的」；全部书签顺序与 Chrome 一致
-- [x] 网格：内容区最大宽 1760 px，`auto-fill` + 最小 300 px 自适应；1280 宽约 3 列、1760 宽约 6 列；200% 缩放不溢出
+- [x] 网格：内容区最大宽 1760 px，`auto-fill` + 最小 300 px 自适应；1280 宽约 3 列、1760 宽约 4 列；200% 缩放不溢出
 - [x] 侧栏行与分组用 `memo`；切换文件夹不重渲染无关部分
 - [x] 冒烟：断言侧栏根数、分组数 = 1 + 子文件夹数、芯片文案含数量、面包屑；通过 CDP 点击侧栏行后主视图标题变化；删除当前文件夹后回退到书签栏；截图（浅色）
 - [x] `npm test`、`npm run typecheck`、`npm run lint`、`npm run smoke` 全绿
@@ -31,7 +31,7 @@ Spec: `.scratch/newtab-core/spec.md`（界面结构：侧栏、主视图、分�
 - **侧栏展开集合**：生效集合 = 用户手动展开集合 ∪ 当前文件夹的祖先（派生，不用 effect）。祖先自动展开、离开后自然收回；用户无法折叠当前文件夹的祖先（否则当前行会消失）。行是扁平列表，`memo` 的 `SidebarRow` 只收原始类型 props + 稳定回调，切换文件夹时只有 `current` / `expanded` 变了的行重渲染。
 - **当前文件夹**：`useCurrentFolder` 返回 `{ folder, missingFolderId, selectFolder, dismissMissing }`。切换时 `writeLastFolderId` 写 `bookmark-newtab.last-folder`；被删除时不写 localStorage（只在用户主动切换时写），只报 `missingFolderId` 弹 4 秒 toast；同一 id 的提示只弹一次（`dismissedMissingId`）。
 - **分组折叠**：状态在 `MainView` 的 `collapsedGroups`（按文件夹 id，含直属组；只在内存、默认展开）。`FolderGroupSection` 收 `snapshot`（引用稳定）+ `folderId` + `isDirect` + `collapsed` + 稳定回调，`memo` 生效。直属组分组的芯片为空，只有一个子文件夹都没有、也没有直属书签的文件夹才显示「这个文件夹是空的」（`isEmptyFolder`）。
-- **网格**：`.content` `max-width: 1760px`、padding 24/32；`.cards` `repeat(auto-fill, minmax(300px, 1fr))`、gap 12。左侧栏 260px，所以 1280 视口下内容区 956px → 3 列，1760 视口下内容区 1436px → 4 列。ticket 里「1760 宽约 6 列」与「内容区最大宽 1760px + 最小 300px」算不出来（6 列至少要 280px 以下的最小宽）；冒烟断言的是 1280 下 3 列、变宽列数增加、200% 缩放（CSS 视口 640）不横向溢出；容差是否回写 spec 由用户定。
+- **网格**：`.content` `max-width: 1760px`、padding 24/32；`.cards` `repeat(auto-fill, minmax(300px, 1fr))`、gap 12。左侧栏 260px，所以 1280 视口下内容区 956px → 3 列，1760 视口下内容区 1436px → 4 列。ticket 原先写的「1760 宽约 6 列」与「内容区最大宽 1760px + 最小 300px」算不出来（6 列至少需要 280px 以下的最小宽），用户定下按实现回写：spec 用户故事 17 与界面结构改成「最多 4 列 / 3 到 4 列」，冒烟断言 1280 下 3 列、1760 下 4 列（`EXPECTED_GRID_COLUMNS`）、200% 缩放（CSS 视口 640）不横向溢出。
 - **冒烟改动**：`CARD_EXPRESSION` 现在只取直属分组 `.group[data-kind="direct"] ul[role="list"] > li`（否则子文件夹分组的卡片会混进票 02/03 的断言）。图标请求期望换成 `EXPECTED_BAR_VIEW_CARDS`（书签栏视图里渲染出来的 7 个可打开书签 + 1 个探针）。夹具新增票 04 的期望值常量。删除当前文件夹的回退用例用 `chrome.bookmarks.create` 建一个临时空文件夹（顺带验证空文件夹文案），不破坏夹具里的「工作」；刷新持久化用例用 `window.__smokeReloadMarker` 证明真的重新加载过。
 - **`.page` 样式移除**：页面布局改为 `.app`（侧栏 + `.main`），`.content` 承载最大宽 1760。票 07 设 `data-theme` 时 `color-scheme` 记得一起切；首帧主题脚本还没加，`entrypoints/newtab/index.html` 目前只有 `<title>` 和 `main.tsx` 挂载脚本，07 要自己加外部脚本（CSP 禁内联）。
 
@@ -44,4 +44,4 @@ Spec: `.scratch/newtab-core/spec.md`（界面结构：侧栏、主视图、分�
 - 工具栏侧栏开关去掉多余的 `aria-pressed`（动态 `aria-label` 已表达状态）；折叠的分组不再输出指向已卸载节点的 `aria-controls`。
 - `Toast` 的计时只跟 `message` 走（`onDismiss` 放 ref），父组件重渲染不会重置 4 秒计时。
 - 冒烟夹具的文件夹名收敛到 `fixture.ts` 的 `FIXTURE_FOLDER_NAMES`，`run.ts` 的点击与期望都引用它。
-- 未改：网格「1760 宽约 6 列」与「内容区最大宽 1760 + 最小 300」算不出来（冒烟断言 1280 下 3 列、变宽列数增加、200% 不溢出），是否回写 spec 留给用户定；侧栏行都 `tabIndex=0` 且支持 Enter/Space/方向键（票没要求但保留可用键盘）；`icons.tsx` 里 svg 属性重复（很小）。
+- 未改：侧栏行都 `tabIndex=0` 且支持 Enter/Space/方向键（票没要求但保留可用键盘）；`icons.tsx` 里 svg 属性重复（很小）。
