@@ -7,12 +7,14 @@ import { readThemeCache, writeThemeCache } from '~/src/platform/browser/theme-ca
 import { useBookmarkSync } from '~/src/hooks/use-bookmark-sync';
 import { useCurrentFolder } from '~/src/hooks/use-current-folder';
 import { useDocumentTheme, usePreferences } from '~/src/hooks/use-preferences';
+import { useHelpDialog } from '~/src/hooks/use-help-dialog';
 import { usePageShortcuts } from '~/src/hooks/use-page-shortcuts';
 import { usePinyinIndex } from '~/src/hooks/use-pinyin-search';
 import { useSearchPanel } from '~/src/hooks/use-search-panel';
 import { createPreferencesStore } from '~/src/preferences/preferences-store';
 import { createPinyinController } from '~/src/search/pinyin-controller';
 import { buildSearchIndex } from '~/src/search/search-index';
+import { HelpDialog } from '~/src/ui/help-dialog';
 import { MainView } from '~/src/ui/main-view';
 import { SearchPanel } from '~/src/ui/search-panel';
 import { Sidebar } from '~/src/ui/sidebar';
@@ -56,12 +58,13 @@ export function App() {
     [snapshot, pinyinLayer],
   );
   const { session: searchSession, openPanel, closePanel, openResult } = useSearchPanel(snapshot);
-  // 打开搜索面板（`/` 或点工具栏搜索框）也算搜索意图，触发拼音库按需加载。
+  const { open: helpOpen, openHelp, closeHelp } = useHelpDialog();
+  // 打开搜索面板（`/` 或点工具栏搜索框）也算搜索意图，触发拼音库按需加载；帮助对话框不触发。
   const handleOpenSearch = useCallback(() => {
     pinyinController.requestLoad();
     openPanel();
   }, [openPanel]);
-  usePageShortcuts({ onOpenSearch: handleOpenSearch, onToggleSidebar: toggleSidebar });
+  usePageShortcuts({ onOpenSearch: handleOpenSearch, onToggleSidebar: toggleSidebar, onOpenHelp: openHelp });
 
   return (
     <div className="app" data-view={preferences.view}>
@@ -70,6 +73,7 @@ export function App() {
         currentFolderId={currentFolder?.id ?? null}
         onSelectFolder={selectFolder}
         collapsed={preferences.sidebarCollapsed}
+        onOpenHelp={openHelp}
       />
       <div className="main">
         <Toolbar
@@ -102,6 +106,7 @@ export function App() {
           onOpenResult={openResult}
         />
       )}
+      {helpOpen ? <HelpDialog onClose={closeHelp} /> : null}
       {missingFolderId === null ? null : <Toast message={FOLDER_DELETED_MESSAGE} onDismiss={dismissMissing} />}
     </div>
   );

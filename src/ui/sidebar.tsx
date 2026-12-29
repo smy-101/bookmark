@@ -1,21 +1,31 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { BookmarkSnapshot } from '~/src/domain/snapshot';
 import { sidebarRows } from '~/src/domain/navigation';
+import { HELP_TITLE } from './help-text';
+import { HelpIcon } from './icons';
 import { SidebarRow } from './sidebar-row';
 
 interface SidebarProps {
   readonly snapshot: BookmarkSnapshot | null;
   readonly currentFolderId: string | null;
   readonly onSelectFolder: (folderId: string) => void;
-  /** 收起时整块 inert（本票只做内存态，持久化与 `[` 键在票 07）。 */
+  /** 收起时整块 inert，不再响应鼠标和键盘。 */
   readonly collapsed: boolean;
+  /** 侧栏底部「快捷键与说明」按钮：打开帮助对话框。 */
+  readonly onOpenHelp: () => void;
 }
 
 /**
  * 侧栏：每个根文件夹一棵树，点一行切换当前文件夹。
  * 展开集合只在内存：生效的展开集合 = 用户手动展开的集合 + 当前文件夹的祖先（自动展开、离开后自然收回）。
  */
-export function Sidebar({ snapshot, currentFolderId, onSelectFolder, collapsed }: SidebarProps): JSX.Element {
+export function Sidebar({
+  snapshot,
+  currentFolderId,
+  onSelectFolder,
+  collapsed,
+  onOpenHelp,
+}: SidebarProps): JSX.Element {
   const [manualExpanded, setManualExpanded] = useState<ReadonlySet<string>>(() => new Set());
   // 当前文件夹的祖先（不含当前文件夹自己）：自动展开，离开后自然收回。
   const autoAncestors = useMemo(() => {
@@ -73,6 +83,18 @@ export function Sidebar({ snapshot, currentFolderId, onSelectFolder, collapsed }
             onToggle={handleToggle}
           />
         ))}
+      </div>
+      <div className="sidebar__footer">
+        <button
+          type="button"
+          className="sidebar__help"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="?"
+          onClick={onOpenHelp}
+        >
+          <HelpIcon className="sidebar__help-icon" />
+          <span>{HELP_TITLE}</span>
+        </button>
       </div>
     </aside>
   );

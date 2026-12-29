@@ -220,6 +220,11 @@ body {
   background: var(--bg-hover);
 }
 
+.tree-row__toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .tree-row__toggle--empty {
   visibility: hidden;
 }
@@ -244,6 +249,44 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 侧栏底部：打开「快捷键与说明」的入口。 */
+.sidebar__footer {
+  flex: 0 0 auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sidebar__help {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar__help:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.sidebar__help:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.sidebar__help-icon {
+  flex: 0 0 auto;
+  color: var(--fg-muted);
 }
 
 /* 展开箭头：默认朝右（收起），展开时转 90° 朝下。 */
@@ -1036,6 +1079,152 @@ body {
   color: var(--fg-muted);
 }
 
+/* ---------- 快捷键与说明对话框 ---------- */
+
+.help-dialog {
+  position: fixed;
+  top: 12vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: 76vh;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: 0 18px 48px var(--shadow);
+  overflow: hidden;
+}
+
+.help-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.help-dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.help-dialog__header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.help-dialog__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.help-dialog__close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.help-dialog__close:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.help-dialog__close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.help-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px;
+}
+
+.help-dialog__section-title {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.help-dialog__shortcuts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.help-dialog__shortcut {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.help-dialog__keys {
+  flex: 0 0 128px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.help-dialog kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}
+
+.help-dialog__desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.help-dialog__rules {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--fg-secondary);
+}
+
+.help-dialog__footer {
+  flex: 0 0 auto;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+}
+
 /* ---------- 瞬时提示 ---------- */
 
 .toast {
@@ -1050,4 +1239,5 @@ body {
   box-shadow: 0 4px 16px var(--shadow);
   font-size: 0.875rem;
   z-index: 10;
+  pointer-events: none;
 }

@@ -337,6 +337,24 @@ export const EXPECTED_THEME_OPTIONS = [
   { value: 'dark', label: '深色' },
 ] as const;
 
+/** 票 08 冒烟：帮助对话框标题与侧栏底部入口文案（spec「界面结构：帮助对话框」）。 */
+export const EXPECTED_HELP_TITLE = '快捷键与说明';
+export const EXPECTED_HELP_SIDEBAR_BUTTON = '快捷键与说明';
+
+/** 票 08 冒烟：帮助对话框的快捷键列表（按显示顺序），每行按键与说明都要出现。 */
+export const EXPECTED_HELP_SHORTCUTS = [
+  { keys: ['/'], description: '打开搜索面板' },
+  { keys: ['↑', '↓'], description: '在搜索结果中移动' },
+  { keys: ['Enter'], description: '在新标签页打开选中的结果' },
+  { keys: ['Ctrl/⌘+Enter', '中键'], description: '后台打开选中的结果' },
+  { keys: ['['], description: '收起或展开侧栏' },
+  { keys: ['Esc'], description: '关闭当前打开的菜单或对话框' },
+  { keys: ['?'], description: '打开快捷键与说明' },
+] as const;
+
+/** 票 08 冒烟：帮助对话框四条规则里必须出现的关键词（只读、不联网、不可打开书签、新标签页焦点在地址栏）。 */
+export const EXPECTED_HELP_RULE_KEYWORDS = ['只读', '不联网', '不可打开书签', '地址栏', 'Tab'] as const;
+
 // ---------------------------------------------------------------------------
 // 转成 Chrome `Bookmarks` 文件格式（components/bookmarks/browser/bookmark_codec.cc）。
 // ---------------------------------------------------------------------------

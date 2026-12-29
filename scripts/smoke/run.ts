@@ -22,6 +22,10 @@ import {
   EXPECTED_FRONTEND_GROUPS,
   EXPECTED_FRONTEND_SIDEBAR_ROWS,
   EXPECTED_GRID_COLUMNS,
+  EXPECTED_HELP_RULE_KEYWORDS,
+  EXPECTED_HELP_SHORTCUTS,
+  EXPECTED_HELP_SIDEBAR_BUTTON,
+  EXPECTED_HELP_TITLE,
   EXPECTED_LAST_FOLDER_KEY,
   EXPECTED_OTHER_GROUPS,
   EXPECTED_PINYIN_COUNT_STATUS,
@@ -693,6 +697,7 @@ async function driveNewtab(
   await assertPinyinSearch(cdp, sessionId, checks, pinyinChunks, collector.events);
   await assertSearchPanel(cdp, sessionId, targetId, checks);
   await assertThemeViewPreferences(cdp, sessionId, checks);
+  await assertHelpAndShortcuts(cdp, sessionId, checks);
   assertQuietPage(collector.events, checks);
 }
 
@@ -1049,6 +1054,7 @@ interface SidebarLayout {
 interface ToastProbe {
   readonly text: string;
   readonly role: string;
+  readonly pointerEvents: string;
 }
 
 const SIDEBAR_EXPRESSION = `(() => {
@@ -1117,7 +1123,9 @@ const SIDEBAR_LAYOUT_EXPRESSION = `(() => {
 
 const TOAST_EXPRESSION = `(() => {
   const toast = document.querySelector('.toast');
-  return toast ? { text: toast.textContent ?? '', role: toast.getAttribute('role') ?? '' } : null;
+  return toast
+    ? { text: toast.textContent ?? '', role: toast.getAttribute('role') ?? '', pointerEvents: getComputedStyle(toast).pointerEvents }
+    : null;
 })()`;
 
 function asSidebarProbe(value: unknown): SidebarProbe | undefined {
@@ -1194,7 +1202,11 @@ function asLayoutProbe(value: unknown): SidebarLayout | undefined {
 function asToastProbe(value: unknown): ToastProbe | undefined {
   const record = asRecord(value);
   if (record === undefined) return undefined;
-  return { text: asString(record['text']) ?? '', role: asString(record['role']) ?? '' };
+  return {
+    text: asString(record['text']) ?? '',
+    role: asString(record['role']) ?? '',
+    pointerEvents: asString(record['pointerEvents']) ?? '',
+  };
 }
 
 function groupsMatch(actual: readonly GroupProbe[], expected: readonly ExpectedGroup[]): boolean {
@@ -1672,6 +1684,18 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     `删除当前文件夹后自动回退到书签栏并弹出 toast「${EXPECTED_FOLDER_DELETED_TOAST}」`,
     fallbackH1.ok && toast.ok && toastProbe?.role === 'status',
     JSON.stringify({ h1: fallbackH1.value, toast: toastProbe }),
+  );
+  const toastDismissed = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    TOAST_EXPRESSION,
+    (value) => value === null,
+    6_000,
+  );
+  checks.add(
+    'toast 不抢焦点（pointer-events: none）且几秒后自动消失',
+    toastProbe?.pointerEvents === 'none' && toastDismissed.ok,
+    JSON.stringify({ pointerEvents: toastProbe?.pointerEvents, dismissed: toastDismissed.ok, elapsedMs: toastDismissed.elapsedMs }),
   );
   const fallbackSidebar = await waitForSidebar(
     cdp,
@@ -3155,6 +3179,390 @@ async function assertThemeViewPreferences(cdp: CdpClient, sessionId: string, che
 
   // 还原系统媒体模拟，避免影响后续断言。
   await cdp.send('Emulation.setEmulatedMedia', {}, sessionId);
+}
+
+// ---------------------------------------------------------------------------
+// 票 08：快捷键帮助与收尾
+// ---------------------------------------------------------------------------
+
+const QUESTION_KEY: KeySpec = { key: '?', code: 'Slash', windowsVirtualKeyCode: 191, modifiers: 8 };
+
+interface HelpShortcutProbe {
+  readonly keys: readonly string[];
+  readonly description: string;
+}
+
+interface HelpDialogProbe {
+  readonly dialogPresent: boolean;
+  readonly open: boolean;
+  readonly modal: boolean;
+  readonly tagName: string;
+  readonly labelledBy: string;
+  readonly title: string;
+  readonly text: string;
+  readonly focusedInside: boolean;
+  readonly closeLabel: string;
+  readonly shortcuts: readonly HelpShortcutProbe[];
+  readonly rules: readonly string[];
+  readonly sidebarButtonLabel: string;
+  readonly sidebarButtonHaspopup: string;
+  readonly sidebarButtonInFooter: boolean;
+  readonly sidebarButtonAtBottom: boolean;
+}
+
+const HELP_PROBE_EXPRESSION = `(() => {
+  const dialog = document.querySelector('dialog.help-dialog');
+  const button = document.querySelector('.sidebar__help');
+  const tree = document.querySelector('.sidebar__tree');
+  const sidebar = document.querySelector('aside.sidebar');
+  const buttonRect = button ? button.getBoundingClientRect() : null;
+  const treeRect = tree ? tree.getBoundingClientRect() : null;
+  const sidebarRect = sidebar ? sidebar.getBoundingClientRect() : null;
+  return {
+    dialogPresent: dialog !== null,
+    open: dialog?.hasAttribute('open') === true,
+    modal: dialog?.matches(':modal') === true,
+    tagName: dialog?.tagName ?? '',
+    labelledBy: dialog?.getAttribute('aria-labelledby') ?? '',
+    title: dialog?.querySelector('#help-dialog-title')?.textContent ?? '',
+    text: dialog?.textContent ?? '',
+    focusedInside: dialog !== null && dialog.contains(document.activeElement),
+    closeLabel: dialog?.querySelector('.help-dialog__close')?.getAttribute('aria-label') ?? '',
+    shortcuts: Array.from(dialog?.querySelectorAll('.help-dialog__shortcut') ?? []).map((item) => ({
+      keys: Array.from(item.querySelectorAll('kbd')).map((kbd) => kbd.textContent ?? ''),
+      description: item.querySelector('.help-dialog__desc')?.textContent ?? '',
+    })),
+    rules: Array.from(dialog?.querySelectorAll('.help-dialog__rule') ?? []).map((item) => item.textContent ?? ''),
+    sidebarButtonLabel: button?.textContent?.trim() ?? '',
+    sidebarButtonHaspopup: button?.getAttribute('aria-haspopup') ?? '',
+    sidebarButtonInFooter: button?.parentElement?.classList.contains('sidebar__footer') === true,
+    sidebarButtonAtBottom:
+      buttonRect !== null &&
+      treeRect !== null &&
+      sidebarRect !== null &&
+      buttonRect.top >= treeRect.bottom - 1 &&
+      buttonRect.bottom <= sidebarRect.bottom + 1,
+  };
+})()`;
+
+function asHelpShortcutProbe(value: unknown): HelpShortcutProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return { keys: asStringArray(record['keys']), description: asString(record['description']) ?? '' };
+}
+
+function asHelpDialogProbe(value: unknown): HelpDialogProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  return {
+    dialogPresent: record['dialogPresent'] === true,
+    open: record['open'] === true,
+    modal: record['modal'] === true,
+    tagName: asString(record['tagName']) ?? '',
+    labelledBy: asString(record['labelledBy']) ?? '',
+    title: asString(record['title']) ?? '',
+    text: asString(record['text']) ?? '',
+    focusedInside: record['focusedInside'] === true,
+    closeLabel: asString(record['closeLabel']) ?? '',
+    shortcuts: asArray(record['shortcuts']).flatMap((item) => {
+      const parsed = asHelpShortcutProbe(item);
+      return parsed === undefined ? [] : [parsed];
+    }),
+    rules: asStringArray(record['rules']),
+    sidebarButtonLabel: asString(record['sidebarButtonLabel']) ?? '',
+    sidebarButtonHaspopup: asString(record['sidebarButtonHaspopup']) ?? '',
+    sidebarButtonInFooter: record['sidebarButtonInFooter'] === true,
+    sidebarButtonAtBottom: record['sidebarButtonAtBottom'] === true,
+  };
+}
+
+async function readHelpDialog(cdp: CdpClient, sessionId: string): Promise<HelpDialogProbe | undefined> {
+  return asHelpDialogProbe(await evaluate<unknown>(cdp, sessionId, HELP_PROBE_EXPRESSION));
+}
+
+async function waitForHelpDialog(
+  cdp: CdpClient,
+  sessionId: string,
+  predicate: (probe: HelpDialogProbe) => boolean,
+  timeoutMs: number,
+): Promise<{ readonly probe: HelpDialogProbe | undefined; readonly ok: boolean }> {
+  const result = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    HELP_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asHelpDialogProbe(value);
+      return probe !== undefined && predicate(probe);
+    },
+    timeoutMs,
+  );
+  return { probe: asHelpDialogProbe(result.value), ok: result.ok };
+}
+
+/** 票 08：`?` 与侧栏底部入口打开帮助对话框、内容、可访问性、页面快捷键忽略规则、`/` / `[` / Esc 覆盖。 */
+async function assertHelpAndShortcuts(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 08 快捷键帮助与收尾]');
+
+  // 先切回浅色主题，让帮助对话框截图展示浅色样式（票 07 结束时存的是深色）。
+  await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__appearance') ?? null`);
+  await waitForMenuOpen(cdp, sessionId);
+  await clickExpression(cdp, sessionId, `document.querySelector('.appearance-menu [data-theme-value="light"]') ?? null`);
+  await waitForTheme(cdp, sessionId, 'light');
+
+  const initialHelpProbe = await readHelpDialog(cdp, sessionId);
+  checks.add(
+    `侧栏底部有「${EXPECTED_HELP_SIDEBAR_BUTTON}」按钮（aria-haspopup="dialog"，位于文件夹树下方）`,
+    initialHelpProbe !== undefined &&
+      initialHelpProbe.sidebarButtonLabel === EXPECTED_HELP_SIDEBAR_BUTTON &&
+      initialHelpProbe.sidebarButtonHaspopup === 'dialog' &&
+      initialHelpProbe.sidebarButtonInFooter &&
+      initialHelpProbe.sidebarButtonAtBottom,
+    JSON.stringify(initialHelpProbe),
+  );
+
+  // `?`（Shift+/）打开帮助对话框。
+  await evaluate(cdp, sessionId, `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`);
+  await pressKey(cdp, sessionId, QUESTION_KEY);
+  const openedByQuestion = await waitForHelpDialog(
+    cdp,
+    sessionId,
+    (probe) => probe.open && probe.modal && probe.focusedInside,
+    2_000,
+  );
+  const helpProbe = openedByQuestion.probe;
+  checks.add(
+    `按 ?（Shift+/）打开原生 <dialog> 模态帮助对话框，焦点移入对话框，aria-labelledby 指向标题「${EXPECTED_HELP_TITLE}」`,
+    openedByQuestion.ok &&
+      helpProbe !== undefined &&
+      helpProbe.tagName === 'DIALOG' &&
+      helpProbe.labelledBy === 'help-dialog-title' &&
+      helpProbe.title === EXPECTED_HELP_TITLE &&
+      helpProbe.closeLabel === '关闭',
+    JSON.stringify(helpProbe),
+  );
+
+  const shortcutData = helpProbe?.shortcuts ?? [];
+  const shortcutsMatch =
+    shortcutData.length === EXPECTED_HELP_SHORTCUTS.length &&
+    EXPECTED_HELP_SHORTCUTS.every((want, index) => {
+      const actual = shortcutData[index];
+      return (
+        actual !== undefined &&
+        JSON.stringify(actual.keys) === JSON.stringify(want.keys) &&
+        actual.description.includes(want.description)
+      );
+    });
+  checks.add(
+    `帮助对话框静态列出全部快捷键（${EXPECTED_HELP_SHORTCUTS.map((shortcut) => shortcut.keys.join('/')).join('、')}）`,
+    shortcutsMatch,
+    JSON.stringify(shortcutData),
+  );
+  const rulesText = (helpProbe?.rules ?? []).join('\n');
+  checks.add(
+    '帮助对话框列出四条规则（只读、不联网、不可打开书签、新标签页焦点在地址栏需先 Tab 或点击页面）',
+    (helpProbe?.rules.length ?? 0) === 4 && EXPECTED_HELP_RULE_KEYWORDS.every((keyword) => rulesText.includes(keyword)),
+    JSON.stringify(helpProbe?.rules),
+  );
+  await screenshot(cdp, sessionId, 'newtab-help.png');
+
+  // 对话框内的 `?` / `/` / `[` 不触发页面级快捷键。
+  const layoutBeforeDialogKeys = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  await pressKey(cdp, sessionId, QUESTION_KEY);
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  await sleep(150);
+  const helpAfterDialogKeys = await readHelpDialog(cdp, sessionId);
+  const searchAfterDialogKeys = await readSearchPanel(cdp, sessionId);
+  const layoutAfterDialogKeys = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  checks.add(
+    '帮助对话框内的 ? / / / [ 不触发页面级快捷键（对话框自己处理按键，面板不叠加）',
+    helpAfterDialogKeys?.open === true &&
+      helpAfterDialogKeys.focusedInside &&
+      helpAfterDialogKeys.shortcuts.length === EXPECTED_HELP_SHORTCUTS.length &&
+      searchAfterDialogKeys?.open !== true &&
+      layoutBeforeDialogKeys !== undefined &&
+      layoutAfterDialogKeys !== undefined &&
+      layoutAfterDialogKeys.inert === layoutBeforeDialogKeys.inert &&
+      layoutAfterDialogKeys.display === layoutBeforeDialogKeys.display,
+    JSON.stringify({
+      help: helpAfterDialogKeys,
+      searchOpen: searchAfterDialogKeys?.open === true,
+      before: layoutBeforeDialogKeys,
+      after: layoutAfterDialogKeys,
+    }),
+  );
+
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const closedByEsc = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    HELP_PROBE_EXPRESSION,
+    (value) => asHelpDialogProbe(value)?.open === false,
+    1_500,
+  );
+  checks.add('按 Esc 关闭帮助对话框', closedByEsc.ok, JSON.stringify({ closed: closedByEsc.ok, elapsedMs: closedByEsc.elapsedMs }));
+
+  // 侧栏底部按钮打开；点关闭按钮关闭并把焦点还给按钮。
+  const helpButtonClicked = await clickExpression(cdp, sessionId, `document.querySelector('.sidebar__help') ?? null`);
+  const openedByButton = await waitForHelpDialog(cdp, sessionId, (probe) => probe.open && probe.focusedInside, 2_000);
+  const closeClicked = await clickExpression(cdp, sessionId, `document.querySelector('.help-dialog__close') ?? null`);
+  const closedByButton = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    HELP_PROBE_EXPRESSION,
+    (value) => asHelpDialogProbe(value)?.open === false,
+    1_500,
+  );
+  const focusReturned = await waitForExpression<boolean>(
+    cdp,
+    sessionId,
+    `document.activeElement?.classList?.contains('sidebar__help') === true`,
+    (value) => value === true,
+    1_500,
+  );
+  checks.add(
+    '点侧栏底部「快捷键与说明」按钮也打开帮助对话框；点关闭按钮关闭后焦点还给该按钮',
+    helpButtonClicked && openedByButton.ok && closeClicked && closedByButton.ok && focusReturned.ok,
+    JSON.stringify({
+      helpButtonClicked,
+      opened: openedByButton.probe,
+      closeClicked,
+      closed: closedByButton.ok,
+      focusReturned: focusReturned.ok,
+    }),
+  );
+
+  // `/` 打开搜索面板（焦点在输入框内）：`?` 与 `[` 不触发页面级快捷键。
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  const searchOpened = await waitForSearchPanel(cdp, sessionId, (probe) => probe.open && probe.focusedInput, 2_000);
+  const layoutBeforeInputKeys = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  await pressKey(cdp, sessionId, QUESTION_KEY);
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  await sleep(150);
+  const helpWhileInput = await readHelpDialog(cdp, sessionId);
+  const searchWhileInput = await readSearchPanel(cdp, sessionId);
+  const layoutAfterInputKeys = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  checks.add(
+    '搜索面板输入框聚焦时按 ? 和 [ 不触发页面级快捷键（不打开帮助、不切换侧栏）',
+    searchOpened.ok &&
+      searchWhileInput?.open === true &&
+      helpWhileInput?.open === false &&
+      layoutBeforeInputKeys !== undefined &&
+      layoutAfterInputKeys !== undefined &&
+      layoutAfterInputKeys.inert === layoutBeforeInputKeys.inert &&
+      layoutAfterInputKeys.display === layoutBeforeInputKeys.display,
+    JSON.stringify({
+      searchValue: searchWhileInput?.inputValue,
+      helpOpen: helpWhileInput?.open,
+      before: layoutBeforeInputKeys,
+      after: layoutAfterInputKeys,
+    }),
+  );
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const searchClosed = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add('按 Esc 关闭搜索面板', searchClosed.closed, JSON.stringify(searchClosed));
+
+  // 文本域与可编辑区域同样忽略页面级快捷键。
+  await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      document.querySelector('#smoke-shortcut-textarea')?.remove();
+      document.querySelector('#smoke-shortcut-editable')?.remove();
+      const textarea = document.createElement('textarea');
+      textarea.id = 'smoke-shortcut-textarea';
+      const editable = document.createElement('div');
+      editable.id = 'smoke-shortcut-editable';
+      editable.contentEditable = 'true';
+      document.body.append(textarea, editable);
+      return true;
+    })()`,
+  );
+  const layoutBeforeEditable = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  const textareaFocused = await evaluate<boolean>(
+    cdp,
+    sessionId,
+    `(() => {
+      const textarea = document.getElementById('smoke-shortcut-textarea');
+      if (!(textarea instanceof HTMLTextAreaElement)) return false;
+      textarea.focus();
+      return document.activeElement === textarea;
+    })()`,
+  );
+  await pressKey(cdp, sessionId, QUESTION_KEY);
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  await sleep(100);
+  const helpWhileTextarea = await readHelpDialog(cdp, sessionId);
+  const searchWhileTextarea = await readSearchPanel(cdp, sessionId);
+  const editableFocused = await evaluate<boolean>(
+    cdp,
+    sessionId,
+    `(() => {
+      const editable = document.getElementById('smoke-shortcut-editable');
+      if (!(editable instanceof HTMLElement)) return false;
+      editable.focus();
+      return editable.isContentEditable && document.activeElement === editable;
+    })()`,
+  );
+  await pressKey(cdp, sessionId, QUESTION_KEY);
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  await sleep(100);
+  const helpWhileEditable = await readHelpDialog(cdp, sessionId);
+  const searchWhileEditable = await readSearchPanel(cdp, sessionId);
+  const layoutAfterEditable = asLayoutProbe(await evaluate<unknown>(cdp, sessionId, SIDEBAR_LAYOUT_EXPRESSION));
+  await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      document.querySelector('#smoke-shortcut-textarea')?.remove();
+      document.querySelector('#smoke-shortcut-editable')?.remove();
+      return true;
+    })()`,
+  );
+  checks.add(
+    '文本域与可编辑区域聚焦时按 ? / / [ 不触发页面级快捷键',
+    textareaFocused === true &&
+      editableFocused === true &&
+      helpWhileTextarea?.open === false &&
+      searchWhileTextarea?.open !== true &&
+      helpWhileEditable?.open === false &&
+      searchWhileEditable?.open !== true &&
+      layoutBeforeEditable !== undefined &&
+      layoutAfterEditable !== undefined &&
+      layoutAfterEditable.inert === layoutBeforeEditable.inert &&
+      layoutAfterEditable.display === layoutBeforeEditable.display,
+    JSON.stringify({
+      textareaFocused,
+      editableFocused,
+      textarea: { help: helpWhileTextarea?.open, search: searchWhileTextarea?.open === true },
+      editable: { help: helpWhileEditable?.open, search: searchWhileEditable?.open === true },
+      before: layoutBeforeEditable,
+      after: layoutAfterEditable,
+    }),
+  );
+
+  // `[` 在页面级仍可收起 / 展开侧栏（焦点不在输入框）。
+  await evaluate(
+    cdp,
+    sessionId,
+    `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`,
+  );
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  const bracketCollapsed = await waitForLayout(cdp, sessionId, (layout) => layout.inert && layout.display === 'none', 1_500);
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  const bracketExpanded = await waitForLayout(
+    cdp,
+    sessionId,
+    (layout) => !layout.inert && layout.display !== 'none' && layout.sidebarWidth > 0,
+    1_500,
+  );
+  checks.add(
+    '页面级 [ 收起并重新展开侧栏（焦点不在输入框时）',
+    bracketCollapsed.ok && bracketExpanded.ok,
+    JSON.stringify({ collapsed: bracketCollapsed.value, expanded: bracketExpanded.value }),
+  );
 }
 
 // ---------------------------------------------------------------------------
