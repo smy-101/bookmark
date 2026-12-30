@@ -1,5 +1,7 @@
 # 书签新标签页 · UI 审查报告
 
+> **实施记录（2026-12-30）**：本报告的清单已按方向 A 落地，见票 `.scratch/newtab-core/issues/09-ui-refresh.md` 与 `IMPLEMENTATION.md`（逐阶段提交、最终量测、与报告的差异、仍未验证的点）。下面保留的是审查当时的发现与证据。
+
 > 审查对象：`bookmark` 仓库，分支 `smy-101/bm-ui-audit`，HEAD `89f118c`（与 `main` 同一提交，v0.1.0）。
 > 方法：`design-taste-frontend` + `ui-ux-pro-max`（风格 / 配色 / 字体 / UX 规则库），配合具名风格库 minimal / shadcn / terracotta / editorial / bento / glassmorphism。
 > 证据：真实扩展跑在 Chromium 159 里逐状态截图 + 页面内量测（对比度、字号、目标尺寸、Tab 顺序）。本轮没有改动任何仓库文件。
