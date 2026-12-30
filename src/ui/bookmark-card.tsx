@@ -12,7 +12,7 @@ const CARD_ICON_CLASSES: SiteIconClassNames = {
 /**
  * 卡片：主视图里代表一条书签。
  * 可打开书签是原生链接：普通点击在新标签页打开，中键 / Ctrl / ⌘ 点击后台打开交给浏览器默认行为，不写自定义处理。
- * 不可打开书签是禁用的非链接卡片：不可点击、不可聚焦成链接，悬停显示原因，用通用图标。
+ * 不可打开书签是禁用的非链接卡片：不可点击、不可聚焦成链接，行内写出原因（悬停提示也是它），用通用图标。
  * 用 memo 包裹且只收原始类型 props：快照整体重建时，内容没变的卡片不重渲染。
  */
 export const BookmarkCard = memo(function BookmarkCard({
@@ -34,9 +34,11 @@ export const BookmarkCard = memo(function BookmarkCard({
       />
       <span className="card__text">
         <span className="card__title">{displayName}</span>
-        <span className="card__host">{displayHost}</span>
+        <span className="card__host">
+          <span className="card__host-text">{displayHost}</span>
+          {openable ? null : <span className="card__reason">{reason}</span>}
+        </span>
       </span>
-      {openable ? null : <span className="card__reason visually-hidden">{reason}</span>}
     </>
   );
 

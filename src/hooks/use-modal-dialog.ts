@@ -13,7 +13,7 @@ export interface ModalDialogState<T> {
 
 /**
  * 模态对话框的打开状态与焦点归还（帮助对话框、搜索面板共用）。
- * 打开前记住当前焦点元素，关闭卸载后若它还在 DOM 里就把焦点还回去。
+ * 打开前记住当前焦点元素，关闭卸载后若它还在 DOM 里（且没有被 inert）就把焦点还回去。
  */
 export function useModalDialog<T>(): ModalDialogState<T> {
   const [value, setValue] = useState<T | null>(null);
@@ -43,7 +43,7 @@ export function useModalDialog<T>(): ModalDialogState<T> {
     wasOpenRef.current = false;
     const opener = openerRef.current;
     openerRef.current = null;
-    if (opener !== null && opener.isConnected) opener.focus();
+    if (opener !== null && opener.isConnected && opener.closest('[inert]') === null) opener.focus();
   }, [value]);
 
   return { value, valueRef, open, close };

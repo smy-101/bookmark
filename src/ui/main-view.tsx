@@ -4,7 +4,7 @@ import type { ViewPreference } from '~/src/domain/preferences';
 import type { BookmarkSnapshot, SnapshotFolder } from '~/src/domain/snapshot';
 import { folderGroups, isEmptyFolder } from '~/src/domain/navigation';
 import { FolderGroupSection } from './group';
-import { FolderIcon } from './icons';
+import { AlertIcon, FolderIcon } from './icons';
 
 /** 读取中的骨架卡片数：按最常见的 3 列网格铺满一屏。 */
 const SKELETON_CARDS = 9;
@@ -37,18 +37,61 @@ function Skeleton(): JSX.Element {
   );
 }
 
-function EmptyState(): JSX.Element {
-  return <p className="empty">暂无书签，先在 Chrome 里添加一些吧</p>;
+/** 一个书签都没有：说明原因，并告诉用户下一步去哪做（扩展只读，不能代劳）。 */
+function EmptyLibrary(): JSX.Element {
+  return (
+    <div className="empty empty--library" role="status">
+      <FolderIcon className="empty__icon" />
+      <p className="empty__title">还没有书签</p>
+      <p className="empty__hint">在 Chrome 里点地址栏右边的星标，把网页存成书签；存好后这里会自动出现。</p>
+    </div>
+  );
 }
 
-function ReadError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }): JSX.Element {
+/** 当前文件夹是空的。 */
+function EmptyFolder(): JSX.Element {
+  return (
+    <div className="empty empty--folder" role="status">
+      <FolderIcon className="empty__icon" />
+      <p className="empty__title">这个文件夹是空的</p>
+      <p className="empty__hint">书签照旧在 Chrome 里整理；往这个文件夹里放进书签或文件夹后，这里会自动出现。</p>
+    </div>
+  );
+}
+
+/**
+ * 读取失败：给一句人话和一歩能做的事（重试），原始错误信息折进「详情」。
+ * stale 为真表示还有上一次的快照在显示，只是这次没读到最新的。
+ */
+function ReadError({
+  message,
+  stale,
+  onRetry,
+}: {
+  readonly message: string;
+  readonly stale: boolean;
+  readonly onRetry: () => void;
+}): JSX.Element {
   return (
     <div className="error" role="alert">
-      <p className="error__title">书签读取失败</p>
-      {message !== '' && <p className="error__detail">{message}</p>}
-      <button type="button" className="error__retry" onClick={onRetry}>
-        重试
-      </button>
+      <AlertIcon className="error__icon" />
+      <div className="error__body">
+        <p className="error__title">书签读取失败</p>
+        <p className="error__detail">
+          {stale
+            ? '这次没读到最新的书签，下面显示的是上一次的内容。'
+            : '没能读到 Chrome 里的书签，多半是一时的问题。'}
+        </p>
+        <button type="button" className="error__retry" onClick={onRetry}>
+          重试
+        </button>
+        {message !== '' && (
+          <details className="error__more">
+            <summary>详情</summary>
+            <p className="error__message">{message}</p>
+          </details>
+        )}
+      </div>
     </div>
   );
 }
@@ -113,15 +156,15 @@ export function MainView({ state, currentFolder, view, onRetry, onSelectFolder }
   if (state.status === 'loading') return <Skeleton />;
   const snapshot = state.snapshot;
   // 没有快照只可能是读取失败且从未成功过（loading 已在上面返回）。
-  if (snapshot === null) return <ReadError message={state.status === 'error' ? state.message : ''} onRetry={onRetry} />;
-  if (snapshot.allBookmarks().length === 0 || currentFolder === null) return <EmptyState />;
+  if (snapshot === null) return <ReadError message={state.status === 'error' ? state.message : ''} stale={false} onRetry={onRetry} />;
+  if (snapshot.allBookmarks().length === 0 || currentFolder === null) return <EmptyLibrary />;
   const groupsClassName = view === 'list' ? 'groups groups--list' : 'groups groups--grid';
   return (
     <>
-      {state.status === 'error' && <ReadError message={state.message} onRetry={onRetry} />}
+      {state.status === 'error' && <ReadError message={state.message} stale onRetry={onRetry} />}
       <FolderHeader snapshot={snapshot} folder={currentFolder} onSelectFolder={onSelectFolder} />
       {isEmptyFolder(currentFolder) ? (
-        <p className="empty empty--folder">这个文件夹是空的</p>
+        <EmptyFolder />
       ) : (
         <div className={groupsClassName} data-view={view}>
           {folderGroups(snapshot, currentFolder.id).map((group) => (

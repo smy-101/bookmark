@@ -1,11 +1,16 @@
 import { memo, type JSX } from 'react';
 import type { ThemePreference, ViewPreference } from '~/src/domain/preferences';
+import type { RefObject } from 'react';
 import { AppearanceMenu } from './appearance-menu';
 import { GridIcon, ListIcon, SearchIcon, SidebarIcon } from './icons';
 import { SEARCH_PLACEHOLDER } from './search-text';
 
 interface ToolbarProps {
   readonly sidebarCollapsed: boolean;
+  /** 窄屏时侧栏是抽屉：开关按钮控制抽屉的开关（不写偏好）。 */
+  readonly narrow: boolean;
+  readonly drawerOpen: boolean;
+  readonly toggleRef: RefObject<HTMLButtonElement | null>;
   readonly view: ViewPreference;
   readonly theme: ThemePreference;
   readonly appearanceMenuOpen: boolean;
@@ -21,6 +26,9 @@ interface ToolbarProps {
 /** 工具栏：侧栏开关、搜索入口、视图切换（网格 / 列表，aria-pressed）、外观菜单。 */
 export const Toolbar = memo(function Toolbar({
   sidebarCollapsed,
+  narrow,
+  drawerOpen,
+  toggleRef,
   view,
   theme,
   appearanceMenuOpen,
@@ -31,14 +39,24 @@ export const Toolbar = memo(function Toolbar({
   onSelectTheme,
   onAppearanceMenuOpenChange,
 }: ToolbarProps): JSX.Element {
-  const sidebarLabel = sidebarCollapsed ? '展开侧栏' : '收起侧栏';
+  const sidebarExpanded = narrow ? drawerOpen : !sidebarCollapsed;
+  const sidebarLabel = narrow
+    ? drawerOpen
+      ? '关闭侧栏'
+      : '打开侧栏'
+    : sidebarCollapsed
+      ? '展开侧栏'
+      : '收起侧栏';
   return (
     <header className="toolbar">
       <button
+        ref={toggleRef}
         type="button"
         className="toolbar__button toolbar__sidebar-toggle"
         aria-label={sidebarLabel}
         title={sidebarLabel}
+        aria-controls="sidebar"
+        aria-expanded={sidebarExpanded}
         onClick={onToggleSidebar}
       >
         <SidebarIcon />

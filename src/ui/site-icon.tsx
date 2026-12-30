@@ -3,7 +3,7 @@ import { hasCachedFavicon } from '~/src/platform/browser/favicon-cache';
 import { FAVICON_SIZE, faviconUrl } from '~/src/platform/chrome/favicon';
 import { firstLetter, hueIndex } from './avatar';
 import type { BookmarkViewProps } from './bookmark-view';
-import { UnlinkIcon } from './icons';
+import { BanIcon } from './icons';
 
 export interface SiteIconClassNames {
   readonly favicon: string;
@@ -73,11 +73,11 @@ function Favicon({
   );
 }
 
-/** 不可打开书签的通用图标：断链图形。 */
+/** 不可打开书签的通用图标：禁止符号（放在和首字母占位同尺寸的图标块里）。 */
 function GenericIcon({ className }: { readonly className: string }): JSX.Element {
   return (
     <span className={className} aria-hidden="true">
-      <UnlinkIcon />
+      <BanIcon />
     </span>
   );
 }

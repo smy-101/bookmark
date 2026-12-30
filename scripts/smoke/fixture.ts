@@ -325,7 +325,35 @@ export const EXPECTED_SEARCH_STATUS = {
   count: `找到 ${EXPECTED_SEARCH_RESULTS.length} 条结果`,
   empty: '没有找到',
   truncated: '仅显示前 100 条，请继续输入',
+  /** 票 09：可打开与不可打开混在一起时，状态栏说明有几条不可打开。 */
+  mixed: '找到 3 条结果，其中 1 条不可打开',
+  /** 票 09：命中的全是不可打开书签。 */
+  allUnopenable: '找到 1 条结果，都不可打开',
 } as const;
+
+/** 票 09 冒烟：同时命中可打开与不可打开书签的查询（example.com 三条：两条「无标题」、一条带账号密码的地址）。 */
+export const EXPECTED_MIXED_QUERY = 'example';
+/** 票 09 冒烟：混合查询的结果顺序——可打开书签在前（按快照顺序），不可打开书签排在最后。 */
+export const EXPECTED_MIXED_RESULTS: readonly { readonly title: string; readonly path: string; readonly openable: boolean }[] = [
+  { title: '无标题', path: '书签栏', openable: true },
+  { title: '无标题', path: '其他书签', openable: true },
+  { title: '带密码的地址', path: '书签栏 / 工具 / 前端', openable: false },
+];
+
+/** 票 09 冒烟：只命中不可打开书签的查询（书签管理器的地址里含 bookmarks）。 */
+export const EXPECTED_ALL_UNOPENABLE_QUERY = 'bookmarks';
+export const EXPECTED_ALL_UNOPENABLE_REASON = '内部页面暂不支持打开';
+
+/** 票 09 冒烟：没有结果时面板正文里的空态标题。 */
+export function expectedNoMatchTitle(query: string): string {
+  return `没有找到「${query}」`;
+}
+
+/** 票 09 冒烟：列表视图是紧凑多列的网格，一行一条、不是单列大卡片。 */
+export const EXPECTED_LIST_VIEW = { minColumns: 2, maxRowHeight: 44 } as const;
+
+/** 票 09 冒烟：窄屏断点（与 src/ui/layout.ts 的 SIDEBAR_DRAWER_QUERY、style.css 的 @media 一致）。 */
+export const EXPECTED_BREAKPOINTS = { drawer: 900, wide: 901 } as const;
 
 /** 票 05 冒烟：状态栏右侧固定快捷键提示必须包含的按键。 */
 export const EXPECTED_SEARCH_SHORTCUT_KEYS: readonly string[] = ['↑', '↓', 'Enter', 'Ctrl/⌘+Enter', 'Esc'];

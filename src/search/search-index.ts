@@ -29,12 +29,19 @@ export interface SearchResult {
  */
 export interface SearchLayer {
   match(bookmarkId: string, term: string): number | null;
+  /**
+   * 命中片段：这个附加层在标题里对应的字符数（从标题开头起），界面用它标出命中；
+   * 附加层不提供或这条书签没有命中时返回 null。
+   */
+  titlePrefixLength?(bookmarkId: string, term: string): number | null;
 }
 
 export interface SearchIndex {
   /** 构建这个索引时的快照 revision。 */
   readonly revision: number;
   search(query: string): SearchResult;
+  /** 查询拆成的词（去首尾空白、转小写、按空白拆分），界面用它标出命中片段。 */
+  terms(query: string): readonly string[];
 }
 
 interface SearchEntry {
@@ -43,10 +50,24 @@ interface SearchEntry {
   readonly title: string;
   /** 小写显示域名：可打开书签是去掉 www. 的主机名（非默认端口带 `:端口`），不可打开书签是显示地址。 */
   readonly host: string;
+  /** 能否打开：不可打开书签只能看，排序时排在可打开书签之后。 */
+  readonly openable: boolean;
 }
 
 const EMPTY_RESULT: SearchResult = Object.freeze({ ids: Object.freeze([]), truncated: false });
+const EMPTY_TERMS: readonly string[] = Object.freeze([]);
 
+/** 查询拆词：去首尾空白、转小写、按空白拆分；空查询没有词。 */
+function termsOf(query: string): string[] {
+  const normalized = query.trim().toLowerCase();
+  return normalized === '' ? [] : normalized.split(/\s+/);
+}
+
+/** 排序：命中等级小的在前；可打开书签一律排在不可打开书签前面；同级按快照里的前序（即 Chrome 顺序）。 */
+function compareMatches(a: { readonly rank: number; readonly order: number; readonly openable: boolean }, b: { readonly rank: number; readonly order: number; readonly openable: boolean }): number {
+  if (a.openable !== b.openable) return a.openable ? -1 : 1;
+  return a.rank - b.rank || a.order - b.order;
+}
 function baseRank(entry: SearchEntry, term: string): number | null {
   if (entry.title.startsWith(term)) return SEARCH_RANK.titlePrefix;
   if (entry.title.includes(term)) return SEARCH_RANK.titleContains;
@@ -59,6 +80,7 @@ function baseRank(entry: SearchEntry, term: string): number | null {
  * 从快照构建搜索索引（spec「搜索引擎」）。基础层立刻构建：每条书签的小写标题与域名（含端口）。
  * 快照不可变、每次提交整体重建，所以索引也随快照重建；旧索引不受新快照影响。
  * 附加层（票 06 拼音层）由 `layers` 传入，等级排在基础层之后。
+ * 排序时命中等级小的在前，可打开书签一律排在不可打开书签前面（不可打开书签只能看，不该抢占默认选中）。
  */
 export function buildSearchIndex(snapshot: BookmarkSnapshot, layers: readonly SearchLayer[] = []): SearchIndex {
   const entries: readonly SearchEntry[] = Object.freeze(
@@ -67,6 +89,7 @@ export function buildSearchIndex(snapshot: BookmarkSnapshot, layers: readonly Se
         id: bookmark.id,
         title: bookmark.displayName.toLowerCase(),
         host: bookmark.classification.displayHost.toLowerCase(),
+        openable: bookmark.classification.openable,
       }),
     ),
   );
@@ -74,11 +97,14 @@ export function buildSearchIndex(snapshot: BookmarkSnapshot, layers: readonly Se
 
   return {
     revision: snapshot.revision,
+    terms(query: string): readonly string[] {
+      const terms = termsOf(query);
+      return terms.length === 0 ? EMPTY_TERMS : terms;
+    },
     search(query: string): SearchResult {
-      const normalized = query.trim().toLowerCase();
-      if (normalized === '') return EMPTY_RESULT;
-      const terms = normalized.split(/\s+/);
-      const matched: { readonly id: string; readonly rank: number; readonly order: number }[] = [];
+      const terms = termsOf(query);
+      if (terms.length === 0) return EMPTY_RESULT;
+      const matched: { readonly id: string; readonly rank: number; readonly order: number; readonly openable: boolean }[] = [];
       for (const [order, entry] of entries.entries()) {
         let worstRank = -Infinity;
         let matchedAll = true;
@@ -94,9 +120,9 @@ export function buildSearchIndex(snapshot: BookmarkSnapshot, layers: readonly Se
           }
           if (rank > worstRank) worstRank = rank;
         }
-        if (matchedAll) matched.push({ id: entry.id, rank: worstRank, order });
+        if (matchedAll) matched.push({ id: entry.id, rank: worstRank, order, openable: entry.openable });
       }
-      matched.sort((a, b) => a.rank - b.rank || a.order - b.order);
+      matched.sort(compareMatches);
       const truncated = matched.length > SEARCH_RESULT_LIMIT;
       return {
         ids: matched.slice(0, SEARCH_RESULT_LIMIT).map((match) => match.id),

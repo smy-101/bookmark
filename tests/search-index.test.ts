@@ -166,3 +166,29 @@ describe('搜索引擎：附加层接缝（票 06 拼音层）', () => {
     expect(index.search('xhs').ids).toEqual(['host-match', 'pinyin-1', 'pinyin-2']);
   });
 });
+
+describe('搜索引擎：不可打开书签排在后面、查询拆词', () => {
+  it('可打开书签一律排在不可打开书签前面，各自内部仍按命中等级与快照顺序', () => {
+    const index = buildSearchIndex(
+      snapshotOf([
+        bookmark('open-contains', '用 Git 做版本控制', 'https://example.org/'),
+        bookmark('blocked-prefix', 'Git 归档', 'chrome://bookmarks/'),
+        bookmark('open-prefix', 'GitHub', 'https://github.com/'),
+        bookmark('blocked-other', '备份', 'file:///D:/git.html'),
+      ]),
+    );
+
+    expect(index.search('git').ids).toEqual(['open-prefix', 'open-contains', 'blocked-prefix', 'blocked-other']);
+  });
+
+  it('全部都不可打开时照常返回，只是没法打开', () => {
+    const index = buildSearchIndex(snapshotOf([bookmark('manager', '书签管理器', 'chrome://bookmarks/')]));
+    expect(index.search('书签').ids).toEqual(['manager']);
+  });
+
+  it('拆词与搜索共用一套：去首尾空白、转小写、按空白拆分；空查询没有词', () => {
+    const index = buildSearchIndex(snapshotOf([bookmark('a', 'GitHub', 'https://github.com/')]));
+    expect(index.terms('  Git Hub ')).toEqual(['git', 'hub']);
+    expect(index.terms(' \t ')).toEqual([]);
+  });
+});

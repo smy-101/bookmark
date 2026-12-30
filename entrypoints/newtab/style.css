@@ -19,6 +19,7 @@
   --border-subtle: #e4e8ed;
   --border-strong: #b8c0c9;
   --accent: #0969da;
+  --accent-fg: #ffffff;
   --accent-bg: #e3efff;
   --focus: #0969da;
   --card-bg: #ffffff;
@@ -50,6 +51,7 @@
   --border-subtle: #2b3038;
   --border-strong: #4a5260;
   --accent: #6cb6ff;
+  --accent-fg: #0b1220;
   --accent-bg: #203247;
   --focus: #6cb6ff;
   --card-bg: #1c1f24;
@@ -131,14 +133,51 @@ body {
   display: none;
 }
 
+.sidebar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 8px 8px;
+}
+
 .sidebar__brand {
-  padding: 0 8px 16px;
   font-size: 0.9375rem;
   font-weight: 600;
   letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 抽屉的关闭按钮（只在窄屏出现）。 */
+.sidebar__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+.sidebar__close:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.sidebar__close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 抽屉打开时的遮罩（只在窄屏出现，点击关抽屉）。 */
+.drawer-scrim {
+  display: none;
 }
 
 .sidebar__tree {
@@ -710,15 +749,62 @@ body {
   gap: 12px;
 }
 
-/* 列表视图：单行紧凑排列，一列一个卡片，图标 / 标题 / 域名都不丢。 */
+/* 列表视图：每行一条紧凑书签（图标 / 标题 / 域名同一行），按宽度自动分成多列，行间 1px 细线。 */
 .groups--list .cards {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0 24px;
+}
+
+.groups--list .card {
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
 }
 
 .groups--list .card__body {
-  padding: 8px 12px;
+  /* 列表行整行 40px 高（含内边距），一行一条。 */
+  min-height: 40px;
+  padding: 6px 8px;
+  gap: 10px;
+  border-radius: 8px;
+}
+
+.groups--list .card__text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.groups--list .card__title {
+  flex: 0 1 auto;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.groups--list .card__host {
+  flex: 0 10 auto;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.groups--list .card__avatar,
+.groups--list .card__generic {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+
+.groups--list .card__generic svg {
+  width: 14px;
+  height: 14px;
+}
+
+.groups--list .card__favicon {
+  width: 24px;
+  height: 24px;
 }
 
 .card {
@@ -749,6 +835,7 @@ body {
   align-items: center;
   gap: 12px;
   min-width: 0;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: 10px;
   color: inherit;
@@ -862,11 +949,31 @@ body {
 }
 
 .card__host {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+}
+
+.card__host-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
-  color: var(--fg-muted);
+}
+
+/* 不可打开书签的原因：和域名同一行、不参与收缩，所以总能看到。 */
+.card__reason {
+  flex: none;
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
+.card__reason::before {
+  content: '·';
+  margin-right: 6px;
 }
 
 /* 只给辅助技术读的文字（如不可打开书签的原因）。 */
@@ -883,45 +990,88 @@ body {
 }
 
 .empty {
-  margin: 64px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 72px auto;
+  max-width: 420px;
   text-align: center;
   color: var(--fg-secondary);
 }
 
 .empty--folder {
-  margin: 40px 0;
+  margin: 48px auto;
+}
+
+.empty__icon {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 6px;
+  color: var(--fg-faint);
+}
+
+.empty__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.empty__hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
 }
 
 .error {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   margin: 16px 0;
   padding: 16px 20px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.error__icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-secondary);
+}
+
+.error__body {
+  min-width: 0;
 }
 
 .error__title {
   margin: 0 0 4px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
 .error__detail {
   margin: 0 0 12px;
   font-size: 0.875rem;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
 }
 
 .error__retry {
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
-  color: inherit;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-fg);
   font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .error__retry:hover {
-  background: var(--bg-hover);
+  filter: brightness(0.94);
 }
 
 .error__retry:focus-visible {
@@ -929,11 +1079,32 @@ body {
   outline-offset: 2px;
 }
 
+.error__more {
+  margin-top: 10px;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+}
+
+.error__more summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.error__more summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.error__message {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- 读取中的骨架：与真实布局同形（侧栏几行、主视图一屏卡片），加载完成时不跳动 ---------- */
 
 .skeleton__row {
   height: 32px;
-  margin-bottom: 4px;
   border-radius: 6px;
   background: var(--bg-subtle);
 }
@@ -1097,11 +1268,38 @@ body {
 }
 
 .search-result__host {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+}
+
+.search-result__host-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
-  color: var(--fg-muted);
+}
+
+/* 不可打开书签的原因：行内直接显示（不再只放在悬停提示里）。 */
+.search-result__reason {
+  flex: none;
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
+.search-result__reason::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+/* 命中片段：焦点色加粗（不用底色，选中行上也能看清）。 */
+.search-result__mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .search-result__path {
@@ -1119,9 +1317,10 @@ body {
 
 .search-panel__status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 8px 16px;
   border-top: 1px solid var(--border-subtle);
   font-size: 0.8125rem;
@@ -1137,10 +1336,59 @@ body {
 }
 
 .search-panel__hints {
-  flex: 0 0 auto;
-  white-space: nowrap;
+  flex: 0 1 auto;
   font-size: 0.75rem;
   color: var(--fg-muted);
+}
+
+.search-panel__hints kbd {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--fg-secondary);
+}
+
+/* 没有结果时面板正文里的空态（不是只留底部一行小字）。 */
+.search-panel__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 16px 28px;
+  text-align: center;
+}
+
+.search-panel__empty-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.search-panel__empty-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+}
+
+/* 拼音索引加载中的小转圈（输入框右侧与空态里各一个）。 */
+.search-panel__spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: search-spin 800ms linear infinite;
+}
+
+@keyframes search-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---------- 快捷键与说明对话框 ---------- */
@@ -1304,4 +1552,123 @@ body {
   font-size: 0.875rem;
   z-index: 10;
   pointer-events: none;
+}
+
+/* ---------- 断点：≤1100 侧栏窄一点；≤900 侧栏收成抽屉；≤640 工具栏精简、边距收紧 ---------- */
+
+@media (max-width: 1100px) {
+  .sidebar {
+    flex-basis: 220px;
+    width: 220px;
+  }
+
+  .toolbar {
+    padding: 10px 20px;
+  }
+
+  .content {
+    padding: 20px 20px 40px;
+  }
+
+  .cards {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
+
+  .groups--list .cards {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    flex-basis: auto;
+    width: min(320px, calc(100vw - 56px));
+    height: auto;
+    padding: 12px;
+    border-right: 1px solid var(--border);
+    border-radius: 0 12px 12px 0;
+    box-shadow: 8px 0 32px var(--shadow);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 200ms ease,
+      visibility 0s linear 200ms;
+  }
+
+  .sidebar--drawer-open {
+    transform: none;
+    visibility: visible;
+    transition:
+      transform 200ms ease,
+      visibility 0s;
+  }
+
+  .drawer-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: var(--backdrop);
+  }
+
+  .cards {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+
+  .groups--list .cards {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .toolbar {
+    gap: 6px;
+    padding: 8px 12px;
+  }
+
+  /* 搜索入口只留图标（aria-label 仍是「搜索书签」）。 */
+  .toolbar__search {
+    flex: 1 1 auto;
+    min-width: 36px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  .toolbar__search-placeholder,
+  .toolbar__search-key {
+    display: none;
+  }
+
+  .content {
+    padding: 16px 16px 32px;
+  }
+
+  .folder-header__title {
+    min-width: 0;
+  }
+
+  .folder-header h1 {
+    font-size: 1.25rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .groups {
+    gap: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+
+  .search-panel__spinner {
+    animation: none;
+  }
 }

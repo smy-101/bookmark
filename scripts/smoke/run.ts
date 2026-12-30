@@ -21,7 +21,13 @@ import {
   EXPECTED_FOLDER_DELETED_TOAST,
   EXPECTED_FRONTEND_GROUPS,
   EXPECTED_FRONTEND_SIDEBAR_ROWS,
+  EXPECTED_ALL_UNOPENABLE_QUERY,
+  EXPECTED_ALL_UNOPENABLE_REASON,
+  EXPECTED_BREAKPOINTS,
   EXPECTED_GRID_COLUMNS,
+  EXPECTED_LIST_VIEW,
+  EXPECTED_MIXED_QUERY,
+  EXPECTED_MIXED_RESULTS,
   EXPECTED_HELP_CLOSE_LABEL,
   EXPECTED_HELP_RULE_KEYWORDS,
   EXPECTED_HELP_SHORTCUTS,
@@ -41,6 +47,7 @@ import {
   EXPECTED_SEARCH_QUERY,
   EXPECTED_SKELETON,
   EXPECTED_TYPE_SCALE,
+  expectedNoMatchTitle,
   EXPECTED_SEARCH_RESULTS,
   EXPECTED_SEARCH_SHORTCUT_KEYS,
   EXPECTED_SEARCH_STATUS,
@@ -706,8 +713,10 @@ async function driveNewtab(
   await assertSidebarNavigation(cdp, sessionId, checks);
   await assertPinyinSearch(cdp, sessionId, checks, pinyinChunks, collector.events);
   await assertSearchPanel(cdp, sessionId, targetId, checks);
+  await assertSearchPolish(cdp, sessionId, checks);
   await assertThemeViewPreferences(cdp, sessionId, checks);
   await assertHelpAndShortcuts(cdp, sessionId, checks);
+  await assertResponsiveLayout(cdp, sessionId, checks);
   assertQuietPage(collector.events, checks);
 }
 
@@ -742,7 +751,7 @@ const CARD_EXPRESSION = `Array.from(document.querySelectorAll('.group[data-kind=
   const avatar = li.querySelector('.card__avatar');
   return {
     title: li.querySelector('.card__title')?.textContent ?? '',
-    host: li.querySelector('.card__host')?.textContent ?? '',
+    host: li.querySelector('.card__host-text')?.textContent ?? '',
     bodyTag: li.querySelector('.card__body')?.tagName ?? '',
     href: link?.getAttribute('href') ?? null,
     target: link?.getAttribute('target') ?? null,
@@ -1820,7 +1829,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   const emptyText = await waitForExpression<string | null>(
     cdp,
     sessionId,
-    `document.querySelector('.empty--folder')?.textContent ?? null`,
+    `document.querySelector('.empty--folder .empty__title')?.textContent ?? null`,
     (value) => value === EXPECTED_EMPTY_FOLDER_TEXT,
     1_500,
   );
@@ -2007,7 +2016,7 @@ const SEARCH_PANEL_EXPRESSION = `(() => {
       bookmarkId: row.getAttribute('data-bookmark-id') ?? '',
       optionId: row.id ?? '',
       title: row.querySelector('.search-result__title')?.textContent ?? '',
-      host: row.querySelector('.search-result__host')?.textContent ?? '',
+      host: row.querySelector('.search-result__host-text')?.textContent ?? '',
       path: row.querySelector('.search-result__path')?.textContent ?? '',
       selected: row.getAttribute('aria-selected') === 'true',
       role: row.getAttribute('role') ?? '',
@@ -2444,6 +2453,186 @@ async function assertSearchPanel(cdp: CdpClient, sessionId: string, targetId: st
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// 票 09：搜索面板——不可打开书签排后并写出原因、命中高亮、无结果空态
+// ---------------------------------------------------------------------------
+
+const SEARCH_ROWS_DETAIL_EXPRESSION = `(() => {
+  const rows = Array.from(document.querySelectorAll('.search-result'));
+  return rows.map((row) => ({
+    optionId: row.id,
+    title: row.querySelector('.search-result__title')?.textContent ?? '',
+    host: row.querySelector('.search-result__host-text')?.textContent ?? '',
+    path: row.querySelector('.search-result__path')?.textContent ?? '',
+    titleMarks: Array.from(row.querySelectorAll('.search-result__title mark')).map((mark) => mark.textContent ?? ''),
+    hostMarks: Array.from(row.querySelectorAll('.search-result__host mark')).map((mark) => mark.textContent ?? ''),
+    reason: row.querySelector('.search-result__reason')?.textContent ?? '',
+    disabled: row.getAttribute('aria-disabled') === 'true',
+    selected: row.getAttribute('aria-selected') === 'true',
+  }));
+})()`;
+
+const SEARCH_EMPTY_EXPRESSION = `(() => {
+  const empty = document.querySelector('.search-panel__empty');
+  if (!empty) return null;
+  return {
+    title: empty.querySelector('.search-panel__empty-title')?.textContent ?? '',
+    hint: empty.querySelector('.search-panel__empty-hint')?.textContent ?? '',
+  };
+})()`;
+
+async function readSearchRows(cdp: CdpClient, sessionId: string): Promise<readonly Record<string, unknown>[]> {
+  return asArray(await evaluate<unknown>(cdp, sessionId, SEARCH_ROWS_DETAIL_EXPRESSION)).flatMap((row) => {
+    const record = asRecord(row);
+    return record === undefined ? [] : [record];
+  });
+}
+
+/** 把搜索面板输入框换成新的查询（先全选再插入文本，和真实输入一样触发 onChange）。 */
+async function retypeSearchQuery(cdp: CdpClient, sessionId: string, query: string): Promise<void> {
+  await evaluate(cdp, sessionId, `document.querySelector('input.search-panel__input')?.select() ?? null`);
+  await cdp.send('Input.insertText', { text: query }, sessionId);
+}
+
+async function assertSearchPolish(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 09 搜索面板：可打开在前、命中高亮、无结果空态]');
+  await evaluate(cdp, sessionId, `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`);
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  const opened = await waitForSearchPanel(cdp, sessionId, (probe) => probe.open && probe.focusedInput, 2_000);
+  checks.add('按 / 打开搜索面板（票 09 复核）', opened.ok);
+
+  // 命中高亮：git 在标题与域名里的出现位置都包在 <mark> 里
+  await cdp.send('Input.insertText', { text: EXPECTED_SEARCH_QUERY }, sessionId);
+  const markedReady = await waitForSearchPanel(cdp, sessionId, (probe) => probe.results.length === EXPECTED_SEARCH_RESULTS.length, 2_000);
+  const marked = await readSearchRows(cdp, sessionId);
+  const lower = (list: readonly string[]): string[] => list.map((item) => item.toLowerCase());
+  checks.add(
+    '输入 git 后标题与域名里的命中片段包在 <mark> 里（如 Git→<mark>Git</mark>、github.com→<mark>git</mark>hub.com）',
+    markedReady.ok &&
+      marked.length === EXPECTED_SEARCH_RESULTS.length &&
+      marked.every((row) => lower(asStringArray(row['titleMarks'])).includes('git') && lower(asStringArray(row['hostMarks'])).includes('git')) &&
+      asString(marked[0]?.['title']) === EXPECTED_SEARCH_RESULTS[0]?.title &&
+      asString(marked[0]?.['host']) === EXPECTED_SEARCH_RESULTS[0]?.host,
+    JSON.stringify(marked.map((row) => [row['title'], row['titleMarks'], row['hostMarks']])),
+  );
+
+  // 混合查询：可打开在前、不可打开排最后并写出原因；↑↓ 只循环可打开的结果
+  await retypeSearchQuery(cdp, sessionId, EXPECTED_MIXED_QUERY);
+  const mixed = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.inputValue === EXPECTED_MIXED_QUERY &&
+      probe.status === EXPECTED_SEARCH_STATUS.mixed &&
+      probe.results.length === EXPECTED_MIXED_RESULTS.length,
+    2_000,
+  );
+  const mixedRows = await readSearchRows(cdp, sessionId);
+  const mixedOrderOk =
+    mixedRows.length === EXPECTED_MIXED_RESULTS.length &&
+    mixedRows.every((row, index) => {
+      const want = EXPECTED_MIXED_RESULTS[index];
+      return (
+        want !== undefined &&
+        asString(row['title']) === want.title &&
+        asString(row['path']) === want.path &&
+        (row['disabled'] === true) === !want.openable
+      );
+    });
+  const blockedRow = mixedRows.at(-1);
+  checks.add(
+    `输入「${EXPECTED_MIXED_QUERY}」：可打开的两条在前、不可打开的「带密码的地址」排最后并直接写出原因，状态栏「${EXPECTED_SEARCH_STATUS.mixed}」`,
+    mixed.ok && mixedOrderOk && blockedRow?.['reason'] === '带账号密码的地址' && blockedRow?.['disabled'] === true,
+    JSON.stringify({ status: mixed.probe?.status, rows: mixedRows.map((row) => [row['title'], row['path'], row['disabled'], row['reason']]) }),
+  );
+  checks.add(
+    '默认选中第一条可打开的结果（aria-activedescendant 指向它；不可打开的那条不被选中）',
+    mixed.probe?.activeDescendant === asString(mixedRows[0]?.['optionId']) &&
+      mixedRows[0]?.['selected'] === true &&
+      blockedRow?.['selected'] === false,
+    JSON.stringify({ activeDescendant: mixed.probe?.activeDescendant, first: mixedRows[0]?.['optionId'] }),
+  );
+  await pressKey(cdp, sessionId, ARROW_DOWN_KEY);
+  const second = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) => probe.activeDescendant === asString(mixedRows[1]?.['optionId']) && probe.results[1]?.selected === true,
+    1_000,
+  );
+  await pressKey(cdp, sessionId, ARROW_DOWN_KEY);
+  const wrapped = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) => probe.activeDescendant === asString(mixedRows[0]?.['optionId']) && probe.results[0]?.selected === true,
+    1_000,
+  );
+  const afterArrow = await readSearchRows(cdp, sessionId);
+  checks.add(
+    '按 ↓ 只在前两条可打开的结果之间循环，跳过末尾的不可打开书签',
+    second.ok && wrapped.ok && afterArrow.every((row) => row['selected'] === false || row['disabled'] === false),
+    JSON.stringify({ second: second.ok, wrapped: wrapped.ok, selected: afterArrow.filter((row) => row['selected'] === true).map((row) => row['title']) }),
+  );
+
+  // 只命中不可打开书签：没有选中项，Enter 什么都不做，原因显示在行内
+  await retypeSearchQuery(cdp, sessionId, EXPECTED_ALL_UNOPENABLE_QUERY);
+  const blockedOnly = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.inputValue === EXPECTED_ALL_UNOPENABLE_QUERY &&
+      probe.results.length === 1 &&
+      probe.status === EXPECTED_SEARCH_STATUS.allUnopenable,
+    2_000,
+  );
+  const blockedRows = await readSearchRows(cdp, sessionId);
+  const reasonText = asString(blockedRows[0]?.['reason']) ?? '';
+  const beforeBlockedEnter = await pageTargetIds(cdp);
+  await pressKey(cdp, sessionId, ENTER_KEY);
+  await sleep(200);
+  const afterBlockedEnter = await pageTargetIds(cdp);
+  const panelAfterBlockedEnter = await readSearchPanel(cdp, sessionId);
+  checks.add(
+    `只命中不可打开书签（「${EXPECTED_ALL_UNOPENABLE_QUERY}」）：状态栏「${EXPECTED_SEARCH_STATUS.allUnopenable}」，没有选中项，行内写着「${EXPECTED_ALL_UNOPENABLE_REASON}」，按 Enter 不打开任何东西`,
+    blockedOnly.ok &&
+      blockedOnly.probe?.activeDescendant === null &&
+      asString(blockedRows[0]?.['title']) === '书签管理器' &&
+      reasonText === EXPECTED_ALL_UNOPENABLE_REASON &&
+      sameTargetIds(beforeBlockedEnter, afterBlockedEnter) &&
+      panelAfterBlockedEnter?.open === true,
+    JSON.stringify({
+      status: blockedOnly.probe?.status,
+      row: blockedRows[0],
+      targetsUnchanged: sameTargetIds(beforeBlockedEnter, afterBlockedEnter),
+    }),
+  );
+
+  // 无结果：面板正文显示空态（带用户输入的词 + 一句建议），不是只剩底部一行小字
+  await retypeSearchQuery(cdp, sessionId, EXPECTED_SEARCH_NO_MATCH_QUERY);
+  const noMatch = await waitForSearchPanel(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.inputValue === EXPECTED_SEARCH_NO_MATCH_QUERY &&
+      probe.status === EXPECTED_SEARCH_STATUS.empty &&
+      probe.results.length === 0,
+    2_000,
+  );
+  const emptyState = asRecord(await evaluate<unknown>(cdp, sessionId, SEARCH_EMPTY_EXPRESSION));
+  checks.add(
+    `没有结果时面板正文显示空态「${expectedNoMatchTitle(EXPECTED_SEARCH_NO_MATCH_QUERY)}」和一句建议`,
+    noMatch.ok &&
+      emptyState?.['title'] === expectedNoMatchTitle(EXPECTED_SEARCH_NO_MATCH_QUERY) &&
+      (asString(emptyState['hint']) ?? '').length > 0,
+    JSON.stringify(emptyState),
+  );
+  await screenshot(cdp, sessionId, 'newtab-search-empty.png');
+
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const closed = await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+  checks.add('票 09 搜索复核结束：Esc 关闭面板', closed.closed, JSON.stringify(closed));
+}
+
 // ---------------------------------------------------------------------------
 // 票 06：拼音搜索与按需加载
 // ---------------------------------------------------------------------------
@@ -2767,6 +2956,8 @@ const VIEW_PROBE_EXPRESSION = `(() => {
     groupsView: groups?.getAttribute('data-view') ?? '',
     groupsClass: groups?.className ?? '',
     listDisplay: cardList ? getComputedStyle(cardList).display : '',
+    listColumns: cardList ? getComputedStyle(cardList).gridTemplateColumns.split(' ').filter((track) => track !== '').length : 0,
+    firstHeight: firstCard ? Math.round(firstCard.getBoundingClientRect().height) : 0,
     cardCount: cards.length,
     firstTitle: firstCard?.querySelector('.card__title')?.textContent ?? '',
     firstHost: firstCard?.querySelector('.card__host')?.textContent ?? '',
@@ -2791,6 +2982,8 @@ interface ViewProbe {
   readonly groupsView: string;
   readonly groupsClass: string;
   readonly listDisplay: string;
+  readonly listColumns: number;
+  readonly firstHeight: number;
   readonly cardCount: number;
   readonly firstTitle: string;
   readonly firstHost: string;
@@ -2807,6 +3000,8 @@ function asViewProbe(value: unknown): ViewProbe | undefined {
     groupsView: asString(record['groupsView']) ?? '',
     groupsClass: asString(record['groupsClass']) ?? '',
     listDisplay: asString(record['listDisplay']) ?? '',
+    listColumns: typeof record['listColumns'] === 'number' ? record['listColumns'] : 0,
+    firstHeight: typeof record['firstHeight'] === 'number' ? record['firstHeight'] : 0,
     cardCount: typeof record['cardCount'] === 'number' ? record['cardCount'] : -1,
     firstTitle: asString(record['firstTitle']) ?? '',
     firstHost: asString(record['firstHost']) ?? '',
@@ -3135,7 +3330,10 @@ async function assertThemeViewPreferences(cdp: CdpClient, sessionId: string, che
         probe.appView === EXPECTED_VIEW_VALUES.list &&
         probe.groupsView === EXPECTED_VIEW_VALUES.list &&
         probe.groupsClass.includes('groups--list') &&
-        probe.listDisplay === 'flex' &&
+        probe.listDisplay === EXPECTED_VIEW_VALUES.grid &&
+        probe.listColumns >= EXPECTED_LIST_VIEW.minColumns &&
+        probe.firstHeight > 0 &&
+        probe.firstHeight <= EXPECTED_LIST_VIEW.maxRowHeight &&
         viewButtonPressed(probe, EXPECTED_VIEW_VALUES.list) &&
         !viewButtonPressed(probe, EXPECTED_VIEW_VALUES.grid)
       );
@@ -3146,14 +3344,15 @@ async function assertThemeViewPreferences(cdp: CdpClient, sessionId: string, che
   const firstCardWant = EXPECTED_BAR_CARDS[0];
   const storedList = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['view'] === EXPECTED_VIEW_VALUES.list);
   checks.add(
-    '切换到列表视图：列表样式类名 .groups--list 生效（单列 flex）、列表按钮 aria-pressed 为 true，卡片标题 / 域名不丢，视图写入 chrome.storage.local',
+    `切换到列表视图：.groups--list 生效，订单行高 ≤ ${EXPECTED_LIST_VIEW.maxRowHeight}px、至少 ${EXPECTED_LIST_VIEW.minColumns} 列，列表按钮 aria-pressed 为 true，卡片标题 / 域名不丢，视图写入 chrome.storage.local`,
     listClicked &&
       listProbeResult.ok &&
       listView !== undefined &&
       listView.cardCount === EXPECTED_BAR_CARDS.length &&
       listView.firstTitle === firstCardWant?.title &&
       listView.firstHost === firstCardWant?.host &&
-      listView.firstPadding.includes('8px') &&
+      listView.firstHeight <= EXPECTED_LIST_VIEW.maxRowHeight &&
+      listView.listColumns >= EXPECTED_LIST_VIEW.minColumns &&
       listView.overflow <= 0 &&
       storedList.ok,
     JSON.stringify({ view: listView, stored: storedList.value }),
@@ -3822,6 +4021,235 @@ async function assertHelpAndShortcuts(cdp: CdpClient, sessionId: string, checks:
     '页面级 [ 收起并重新展开侧栏（焦点不在输入框时）',
     bracketCollapsed.ok && bracketExpanded.ok,
     JSON.stringify({ collapsed: bracketCollapsed.value, expanded: bracketExpanded.value }),
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// 票 09：窄屏抽屉与零横向滚动
+// ---------------------------------------------------------------------------
+
+const RESPONSIVE_PROBE_EXPRESSION = `(() => {
+  const sidebar = document.querySelector('aside.sidebar');
+  const toggle = document.querySelector('.toolbar__sidebar-toggle');
+  const rect = sidebar ? sidebar.getBoundingClientRect() : null;
+  const main = document.querySelector('.main');
+  const active = document.activeElement;
+  return {
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    drawer: sidebar?.classList.contains('sidebar--drawer') === true,
+    open: sidebar?.classList.contains('sidebar--drawer-open') === true,
+    inert: sidebar?.hasAttribute('inert') === true,
+    role: sidebar?.getAttribute('role') ?? '',
+    sidebarWidth: rect ? Math.round(rect.width) : 0,
+    sidebarLeft: rect ? Math.round(rect.left) : 0,
+    mainInert: main?.hasAttribute('inert') === true,
+    scrim: document.querySelector('.drawer-scrim') !== null,
+    label: toggle?.getAttribute('aria-label') ?? '',
+    expanded: toggle?.getAttribute('aria-expanded') ?? '',
+    controls: toggle?.getAttribute('aria-controls') ?? '',
+    active: !active || active === document.body ? 'body' : String(active.className?.baseVal ?? active.className ?? active.tagName).split(' ')[0] ?? '',
+  };
+})()`;
+
+async function readResponsive(cdp: CdpClient, sessionId: string): Promise<Record<string, unknown>> {
+  return asRecord(await evaluate<unknown>(cdp, sessionId, RESPONSIVE_PROBE_EXPRESSION)) ?? {};
+}
+
+async function setSmokeViewport(cdp: CdpClient, sessionId: string, width: number, height: number): Promise<void> {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await sleep(280);
+}
+
+async function assertResponsiveLayout(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 09 响应式：窄屏抽屉、零横向滚动]');
+  const storedBefore = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['sidebarCollapsed'] === false, 1_500);
+
+  // 901px：宽屏模式，侧栏固定展开（偏好是展开）。
+  await setSmokeViewport(cdp, sessionId, EXPECTED_BREAKPOINTS.wide, 800);
+  const wide = await readResponsive(cdp, sessionId);
+  checks.add(
+    `视口 ${EXPECTED_BREAKPOINTS.wide}px 仍是宽屏模式：侧栏固定展开（宽 220px）、开关写「收起侧栏」、aria-controls=sidebar、没有抽屉遮罩`,
+    wide['drawer'] === false &&
+      wide['inert'] === false &&
+      wide['label'] === EXPECTED_SIDEBAR_TOGGLE_LABELS.collapse &&
+      wide['expanded'] === 'true' &&
+      wide['controls'] === 'sidebar' &&
+      wide['scrim'] === false &&
+      wide['overflow'] === 0 &&
+      wide['sidebarWidth'] === 220,
+    JSON.stringify(wide),
+  );
+
+  // 900px：侧栏收成抽屉，默认关着。
+  await setSmokeViewport(cdp, sessionId, EXPECTED_BREAKPOINTS.drawer, 800);
+  const closed = await readResponsive(cdp, sessionId);
+  checks.add(
+    `视口 ${EXPECTED_BREAKPOINTS.drawer}px 起侧栏收成抽屉：默认关着（inert、没有遮罩、主视图不 inert），开关写「打开侧栏」且 aria-expanded=false，无横向滚动`,
+    closed['drawer'] === true &&
+      closed['open'] === false &&
+      closed['inert'] === true &&
+      closed['label'] === '打开侧栏' &&
+      closed['expanded'] === 'false' &&
+      closed['scrim'] === false &&
+      closed['mainInert'] === false &&
+      closed['overflow'] === 0,
+    JSON.stringify(closed),
+  );
+
+  // 工具栏按钮打开抽屉：焦点进抽屉、遮罩出现、主视图 inert、侧栏是模态对话框。
+  const toggleOpened = await clickExpression(cdp, sessionId, `document.querySelector('.toolbar__sidebar-toggle') ?? null`);
+  const opened = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    RESPONSIVE_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asRecord(value);
+      return (
+        probe?.['open'] === true &&
+        probe['inert'] === false &&
+        probe['scrim'] === true &&
+        probe['mainInert'] === true &&
+        probe['role'] === 'dialog' &&
+        probe['sidebarLeft'] === 0 &&
+        String(probe['active']).startsWith('tree-row')
+      );
+    },
+    1_500,
+  );
+  const openedProbe = asRecord(opened.value);
+  const openedWidth = typeof openedProbe?.['sidebarWidth'] === 'number' ? openedProbe['sidebarWidth'] : -1;
+  checks.add(
+    '点工具栏开关打开抽屉：遮罩出现、主视图 inert、抽屉是模态 dialog、焦点落在当前文件夹行、开关写「关闭侧栏」',
+    toggleOpened &&
+      opened.ok &&
+      openedProbe?.['label'] === '关闭侧栏' &&
+      openedProbe?.['expanded'] === 'true' &&
+      openedWidth > 0 &&
+      openedWidth <= 320 &&
+      openedProbe?.['sidebarLeft'] === 0 &&
+      openedProbe?.['overflow'] === 0,
+    JSON.stringify(openedProbe),
+  );
+
+  // Esc 关抽屉，焦点回到工具栏开关。
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  const closedByEsc = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    RESPONSIVE_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asRecord(value);
+      return (
+        probe?.['open'] === false &&
+        probe['inert'] === true &&
+        probe['scrim'] === false &&
+        probe['mainInert'] === false &&
+        probe['active'] === 'toolbar__button'
+      );
+    },
+    1_500,
+  );
+  checks.add(
+    '按 Esc 关闭抽屉：焦点回到工具栏侧栏开关，遮罩与主视图 inert 都撤掉',
+    closedByEsc.ok,
+    JSON.stringify(closedByEsc.value),
+  );
+
+  // `[` 键在窄屏打开抽屉，再按一次关闭并把焦点还给开关。
+  await evaluate(cdp, sessionId, `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`);
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  const byKeyOpen = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    RESPONSIVE_PROBE_EXPRESSION,
+    (value) => asRecord(value)?.['open'] === true,
+    1_500,
+  );
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  const byKeyClosed = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    RESPONSIVE_PROBE_EXPRESSION,
+    (value) => {
+      const probe = asRecord(value);
+      return probe?.['open'] === false && probe['inert'] === true && probe['active'] === 'toolbar__button';
+    },
+    1_500,
+  );
+  checks.add(
+    '按 [ 键在窄屏同样能打开、再按一次关闭抽屉（焦点回到工具栏开关）',
+    byKeyOpen.ok && byKeyClosed.ok,
+    JSON.stringify({ open: byKeyOpen.value, closed: byKeyClosed.value }),
+  );
+
+  // 在抽屉里选文件夹：切过去并关抽屉，焦点回到开关；偏好不被改写（仍是展开）。
+  await pressKey(cdp, sessionId, BRACKET_KEY);
+  await waitForExpression<unknown>(cdp, sessionId, RESPONSIVE_PROBE_EXPRESSION, (value) => asRecord(value)?.['open'] === true, 1_500);
+  const rowClicked = await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.other));
+  const afterSelect = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    `(() => {
+      const sidebar = document.querySelector('aside.sidebar');
+      const active = document.activeElement;
+      return {
+        h1: document.querySelector('h1')?.textContent ?? null,
+        open: sidebar?.classList.contains('sidebar--drawer-open') === true,
+        inert: sidebar?.hasAttribute('inert') === true,
+        active: !active || active === document.body ? 'body' : String(active.className?.baseVal ?? active.className ?? active.tagName).split(' ')[0] ?? '',
+      };
+    })()`,
+    (value) => {
+      const probe = asRecord(value);
+      return (
+        probe?.['h1'] === FIXTURE_FOLDER_NAMES.other &&
+        probe['open'] === false &&
+        probe['inert'] === true &&
+        probe['active'] === 'toolbar__button'
+      );
+    },
+    2_000,
+  );
+  const storedAfterDrawer = await waitForStoredPreferences(cdp, sessionId, (preferences) => preferences['sidebarCollapsed'] === false, 1_500);
+  checks.add(
+    '抽屉里点文件夹行：切到该文件夹并关抽屉，焦点回到工具栏开关；抽屉开关不写侧栏偏好（仍是展开）',
+    storedBefore.ok && rowClicked && afterSelect.ok && storedAfterDrawer.ok,
+    JSON.stringify({ afterSelect: afterSelect.value, stored: storedAfterDrawer.value }),
+  );
+
+  // 窄屏各宽度零横向滚动；320 宽也撑得住。
+  const widths: readonly (readonly [number, number])[] = [
+    [900, 800],
+    [768, 800],
+    [640, 800],
+    [480, 800],
+    [360, 640],
+    [320, 640],
+  ];
+  const overflowReport: Record<string, number> = {};
+  for (const [width, height] of widths) {
+    await setSmokeViewport(cdp, sessionId, width, height);
+    const probe = await readResponsive(cdp, sessionId);
+    overflowReport[`${width}x${height}`] = typeof probe['overflow'] === 'number' ? probe['overflow'] : Number.NaN;
+    if (width === 320) await screenshot(cdp, sessionId, 'newtab-narrow-320.png');
+    if (width === 640) await screenshot(cdp, sessionId, 'newtab-narrow-640.png');
+  }
+  checks.add(
+    '900 / 768 / 640 / 480 / 360 / 320 宽下都没有横向滚动（scrollWidth ≤ clientWidth）',
+    Object.values(overflowReport).every((value) => value <= 0),
+    JSON.stringify(overflowReport),
+  );
+
+  // 回到宽屏：侧栏恢复固定展开，回到书签栏供后面的断言使用。
+  await setSmokeViewport(cdp, sessionId, VIEWPORT.width, VIEWPORT.height);
+  const restored = await readResponsive(cdp, sessionId);
+  await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.bar));
+  await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
+  checks.add(
+    '视口回到 1280 宽后侧栏恢复固定展开（不再是抽屉），点侧栏行能回到书签栏',
+    restored['drawer'] === false && restored['inert'] === false && restored['label'] === EXPECTED_SIDEBAR_TOGGLE_LABELS.collapse && restored['overflow'] === 0,
+    JSON.stringify(restored),
   );
 }
 

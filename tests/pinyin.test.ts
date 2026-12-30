@@ -168,3 +168,27 @@ describe('拼音匹配：排序与多词', () => {
     expect(index.search('xhs 不存在').ids).toEqual([]);
   });
 });
+
+describe('拼音命中片段：给出标题前缀长度', () => {
+  const snapshot = snapshotOf([
+    bookmark('xhs', '小红书', 'https://example.org/'),
+    bookmark('tencent', '腾讯云 API 文档', 'https://example.net/'),
+    bookmark('github', 'GitHub', 'https://github.com/'),
+  ]);
+  const layer = createPinyinLayer(snapshot);
+
+  it('命中时返回用掉的标题前缀长度（字符数）', () => {
+    expect(layer.titlePrefixLength?.('xhs', 'xhs')).toBe(3);
+    expect(layer.titlePrefixLength?.('xhs', 'xiaohongshu')).toBe(3);
+    expect(layer.titlePrefixLength?.('xhs', 'xiaohong')).toBe(2);
+    expect(layer.titlePrefixLength?.('xhs', 'x')).toBe(1);
+    // 腾讯云 + "api"：到字母 i 为止，空格与后面的「文档」不算。
+    expect(layer.titlePrefixLength?.('tencent', 'txyapi')).toBe(7);
+  });
+
+  it('没命中、非纯字母查询、不在拼音层的书签都返回 null', () => {
+    expect(layer.titlePrefixLength?.('xhs', 'xia')).toBeNull();
+    expect(layer.titlePrefixLength?.('xhs', '红')).toBeNull();
+    expect(layer.titlePrefixLength?.('github', 'git')).toBeNull();
+  });
+});
