@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { BookmarkSnapshot } from '~/src/domain/snapshot';
-import { sidebarRows } from '~/src/domain/navigation';
+import { sidebarRows, sidebarTree, type SidebarNode, type SidebarRow as SidebarRowData } from '~/src/domain/navigation';
 import { HELP_TITLE } from './help-text';
 import { CloseIcon, HelpIcon } from './icons';
 import { SidebarRow } from './sidebar-row';
@@ -27,6 +27,8 @@ interface SidebarProps {
 /**
  * 侧栏：每个根文件夹一棵树，点一行切换当前文件夹。
  * 展开集合只在内存：生效的展开集合 = 用户手动展开的集合 + 当前文件夹的祖先（自动展开、离开后自然收回）。
+ * 键盘按 ARIA 树的做法：整棵树一个 Tab 停靠点（roving tabindex），↑↓ Home End 移动焦点，→ 展开 / 进子行，
+ * ← 收起 / 回父行，Enter 或 Space 进入文件夹。
  * 宽屏时是左侧固定栏（可收起）；窄屏时是抽屉，打开后焦点落在当前文件夹行，Esc 关闭。
  */
 export function Sidebar({
@@ -56,10 +58,24 @@ export function Sidebar({
     return next;
   }, [manualExpanded, autoAncestors]);
 
-  const rows = useMemo(
+  const tree = useMemo<readonly SidebarNode[]>(
+    () => (snapshot === null ? [] : sidebarTree(snapshot, expandedIds, currentFolderId)),
+    [snapshot, expandedIds, currentFolderId],
+  );
+  const rows = useMemo<readonly SidebarRowData[]>(
     () => (snapshot === null ? [] : sidebarRows(snapshot, expandedIds, currentFolderId)),
     [snapshot, expandedIds, currentFolderId],
   );
+  const rowById = useMemo(() => new Map(rows.map((row) => [row.folderId, row])), [rows]);
+
+  // 键盘焦点与 Tab 停靠点：记住「在当前文件夹下」最后一次聚焦的行；切换文件夹后失效，回到当前文件夹行。
+  const [focusState, setFocusState] = useState<{ readonly currentId: string | null; readonly focusId: string | null }>({
+    currentId: currentFolderId,
+    focusId: null,
+  });
+  const focusedId = focusState.currentId === currentFolderId ? focusState.focusId : null;
+  const tabStopId =
+    (focusedId !== null && rowById.has(focusedId) ? focusedId : null) ?? currentFolderId ?? rows[0]?.folderId ?? null;
 
   const treeRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -71,16 +87,16 @@ export function Sidebar({
     if (hidden || currentFolderId === null) return;
     const row = treeRef.current?.querySelector(`[data-folder-id="${CSS.escape(currentFolderId)}"]`);
     row?.scrollIntoView({ block: 'nearest' });
-  }, [hidden, currentFolderId]);
+  }, [hidden, currentFolderId, rows]);
 
   // 抽屉打开时把焦点移到当前文件夹行（没有就移到关闭按钮），键盘可以立刻操作。
   useLayoutEffect(() => {
     if (!drawer || !drawerOpen) return;
-    const tree = treeRef.current;
+    const currentTree = treeRef.current;
     const row =
       currentFolderId === null
         ? null
-        : tree?.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(currentFolderId)}"]`);
+        : currentTree?.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(currentFolderId)}"]`);
     (row ?? closeRef.current)?.focus();
   }, [drawer, drawerOpen, currentFolderId]);
 
@@ -93,12 +109,109 @@ export function Sidebar({
     });
   }, []);
 
+  const focusRowInDom = useCallback((folderId: string | null | undefined): void => {
+    if (typeof folderId !== 'string') return;
+    const row = treeRef.current?.querySelector<HTMLElement>(`[data-folder-id="${CSS.escape(folderId)}"]`);
+    row?.focus();
+    row?.scrollIntoView({ block: 'nearest' });
+  }, []);
+
+  const handleRowFocus = useCallback(
+    (folderId: string) => {
+      setFocusState({ currentId: currentFolderId, focusId: folderId });
+    },
+    [currentFolderId],
+  );
+
+  const handleRowKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>, folderId: string) => {
+      const row = rowById.get(folderId);
+      if (row === undefined) return;
+      const index = rows.findIndex((candidate) => candidate.folderId === folderId);
+      const locked = autoAncestors.includes(folderId);
+      switch (event.key) {
+        case 'Enter':
+        case ' ':
+          event.preventDefault();
+          onSelectFolder(folderId);
+          break;
+        case 'ArrowDown':
+          event.preventDefault();
+          focusRowInDom(rows[index + 1]?.folderId);
+          break;
+        case 'ArrowUp':
+          event.preventDefault();
+          focusRowInDom(index > 0 ? rows[index - 1]?.folderId : undefined);
+          break;
+        case 'Home':
+          event.preventDefault();
+          focusRowInDom(rows[0]?.folderId);
+          break;
+        case 'End':
+          event.preventDefault();
+          focusRowInDom(rows[rows.length - 1]?.folderId);
+          break;
+        case 'ArrowRight': {
+          if (!row.hasChildren) break;
+          event.preventDefault();
+          if (row.expanded) {
+            const next = rows[index + 1];
+            if (next !== undefined && next.depth > row.depth) focusRowInDom(next.folderId);
+          } else if (!locked) {
+            handleToggle(folderId);
+          }
+          break;
+        }
+        case 'ArrowLeft': {
+          event.preventDefault();
+          if (row.hasChildren && row.expanded && !locked) {
+            handleToggle(folderId);
+          } else if (row.depth > 1) {
+            focusRowInDom(snapshot?.folder(folderId)?.parentId);
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    },
+    [autoAncestors, focusRowInDom, handleToggle, onSelectFolder, rowById, rows, snapshot],
+  );
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (!drawerOpen || event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     onCloseDrawer();
   };
+
+  const renderNodes = (nodes: readonly SidebarNode[]): JSX.Element[] =>
+    nodes.map((node) => {
+      const { row } = node;
+      return (
+        <Fragment key={row.folderId}>
+          <SidebarRow
+            folderId={row.folderId}
+            displayName={row.displayName}
+            depth={row.depth}
+            hasChildren={row.hasChildren}
+            expanded={row.expanded}
+            current={row.current}
+            lockedOpen={autoAncestors.includes(row.folderId)}
+            tabStop={row.folderId === tabStopId}
+            onSelect={onSelectFolder}
+            onToggle={handleToggle}
+            onRowKeyDown={handleRowKeyDown}
+            onRowFocus={handleRowFocus}
+          />
+          {node.children.length > 0 ? (
+            <div role="group" className="tree-group">
+              {renderNodes(node.children)}
+            </div>
+          ) : null}
+        </Fragment>
+      );
+    });
 
   const className = ['sidebar', drawer ? 'sidebar--drawer' : '', drawer && drawerOpen ? 'sidebar--drawer-open' : '', collapsed ? 'sidebar--collapsed' : '']
     .filter((name) => name !== '')
@@ -115,7 +228,7 @@ export function Sidebar({
       onKeyDown={handleKeyDown}
     >
       <div className="sidebar__top">
-        <div className="sidebar__brand">书签新标签页</div>
+        <span className="sidebar__title">文件夹</span>
         {drawer ? (
           <button
             ref={closeRef}
@@ -138,20 +251,7 @@ export function Sidebar({
         </div>
       ) : (
         <div className="sidebar__tree" role="tree" aria-label="文件夹" ref={treeRef}>
-          {rows.map((row) => (
-            <SidebarRow
-              key={row.folderId}
-              folderId={row.folderId}
-              displayName={row.displayName}
-              depth={row.depth}
-              hasChildren={row.hasChildren}
-              expanded={row.expanded}
-              current={row.current}
-              lockedOpen={autoAncestors.includes(row.folderId)}
-              onSelect={onSelectFolder}
-              onToggle={handleToggle}
-            />
-          ))}
+          {renderNodes(tree)}
         </div>
       )}
       <div className="sidebar__footer">

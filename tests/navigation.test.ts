@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBookmarkSnapshot } from '~/src/domain/snapshot';
 import type { RawBookmarkNode } from '~/src/domain/raw-tree';
-import { folderChips, folderGroups, folderPath, isEmptyFolder, sidebarRootFolderIds, sidebarRows } from '~/src/domain/navigation';
+import { folderChips, folderGroups, folderPath, isEmptyFolder, sidebarRootFolderIds, sidebarRows, sidebarTree } from '~/src/domain/navigation';
 
 /**
  * 一棵多级书签树：书签栏有直属书签和两个子文件夹，「工具」下还有「前端」，「前端」下还有「深度」；
@@ -112,6 +112,25 @@ describe('侧栏树的行', () => {
   });
 });
 
+describe('侧栏树的嵌套结构', () => {
+  it('展开的子文件夹是父节点的 children（界面据此给子行包 role="group"）', () => {
+    const tree = sidebarTree(snapshot, new Set(['1', '13']), '1');
+    const shape = (nodes: ReturnType<typeof sidebarTree>): unknown => nodes.map((node) => [node.row.folderId, shape(node.children)]);
+    expect(shape(tree)).toEqual([
+      ['1', [['12', []], ['13', [['14', []]]]]],
+      ['2', []],
+    ]);
+  });
+
+  it('折叠的文件夹没有 children；当前文件夹行仍带 current 标记', () => {
+    const tree = sidebarTree(snapshot, new Set(), '15');
+    expect(tree.map((node) => [node.row.folderId, node.children.length, node.row.current])).toEqual([
+      ['1', 0, false],
+      ['2', 0, false],
+    ]);
+  });
+});
+
 describe('主视图的分组', () => {
   it('第一组是当前文件夹的直属书签，没有芯片；之后每个子文件夹按 Chrome 顺序各一组', () => {
     const groups = folderGroups(snapshot, '1');
@@ -147,6 +166,36 @@ describe('主视图的分组', () => {
 
   it('文件夹不存在时没有分组', () => {
     expect(folderGroups(snapshot, 'missing')).toEqual([]);
+  });
+
+  it('空的子文件夹不单独成组，而是作为直属书签组的芯片（数量 0，界面显示「空」）', () => {
+    const withEmpty = buildBookmarkSnapshot(
+      [
+        {
+          id: '0',
+          title: '',
+          children: [
+            {
+              id: '1',
+              title: '书签栏',
+              children: [
+                { id: '11', title: '书签栏书签', url: 'https://bar.example/' },
+                { id: '12', title: '会议', children: [] },
+                { id: '13', title: '有书的', children: [{ id: '131', title: 'GitHub', url: 'https://github.com/' }] },
+              ],
+            },
+          ],
+        },
+      ],
+      1,
+    );
+    const groups = folderGroups(withEmpty, '1');
+    expect(groups.map((group) => [group.folderId, group.kind])).toEqual([
+      ['1', 'direct'],
+      ['13', 'folder'],
+    ]);
+    expect(groups[0]?.chips).toEqual([{ id: '12', displayName: '会议', bookmarkCount: 0 }]);
+    expect(groups[1]?.chips).toEqual([]);
   });
 
   it('芯片单独可用：一个文件夹更深一层子文件夹与共含书签数', () => {

@@ -35,31 +35,62 @@ export function sidebarRootFolderIds(snapshot: BookmarkSnapshot): readonly strin
   });
 }
 
-/** 侧栏树的可见行：前序遍历，展开的文件夹才接上子文件夹行；`expandedIds` 是最终生效的展开集合。 */
-export function sidebarRows(
+/** 侧栏树的一个节点：一行文件夹，加上展开时显示的子节点（子节点渲染在 `role="group"` 里）。 */
+export interface SidebarNode {
+  readonly row: SidebarRow;
+  readonly children: readonly SidebarNode[];
+}
+
+/**
+ * 侧栏树：前序遍历，展开的文件夹才接上子文件夹节点；`expandedIds` 是最终生效的展开集合。
+ * 返回嵌套结构，界面据此给子行包一层 `role="group"`（ARIA 树的要求）。
+ */
+export function sidebarTree(
   snapshot: BookmarkSnapshot,
   expandedIds: ReadonlySet<string>,
   currentFolderId: string | null,
-): readonly SidebarRow[] {
-  const rows: SidebarRow[] = [];
-  const visit = (folderId: string, depth: number): void => {
+): readonly SidebarNode[] {
+  const visit = (folderId: string, depth: number): SidebarNode | null => {
     const folder = snapshot.folder(folderId);
-    if (folder === undefined) return;
+    if (folder === undefined) return null;
     const hasChildren = folder.childFolderIds.length > 0;
     const expanded = hasChildren && expandedIds.has(folder.id);
-    rows.push({
+    const row: SidebarRow = {
       folderId: folder.id,
       displayName: folder.displayName,
       depth,
       hasChildren,
       expanded,
       current: folder.id === currentFolderId,
-    });
-    if (expanded) {
-      for (const childId of folder.childFolderIds) visit(childId, depth + 1);
+    };
+    const children = expanded
+      ? folder.childFolderIds.flatMap((childId) => {
+          const node = visit(childId, depth + 1);
+          return node === null ? [] : [node];
+        })
+      : [];
+    return { row, children };
+  };
+  return sidebarRootFolderIds(snapshot).flatMap((rootId) => {
+    const node = visit(rootId, 1);
+    return node === null ? [] : [node];
+  });
+}
+
+/** 侧栏树的可见行（前序遍历的扁平列表）：键盘上下移动、无障碍层级用。 */
+export function sidebarRows(
+  snapshot: BookmarkSnapshot,
+  expandedIds: ReadonlySet<string>,
+  currentFolderId: string | null,
+): readonly SidebarRow[] {
+  const rows: SidebarRow[] = [];
+  const flatten = (nodes: readonly SidebarNode[]): void => {
+    for (const node of nodes) {
+      rows.push(node.row);
+      flatten(node.children);
     }
   };
-  for (const rootId of sidebarRootFolderIds(snapshot)) visit(rootId, 1);
+  flatten(sidebarTree(snapshot, expandedIds, currentFolderId));
   return rows;
 }
 
@@ -76,24 +107,31 @@ export function folderChips(snapshot: BookmarkSnapshot, folderId: string): reado
 }
 
 /**
- * 主视图的分组：第一组是当前文件夹自己的直属书签（没有芯片），
- * 之后每个子文件夹按 Chrome 顺序一组，分组体是它的直属书签 + 更深一层子文件夹芯片。
+ * 主视图的分组（spec「界面结构：主视图」）：
+ * - 第一组是当前文件夹自己的直属书签（界面上没有分组头，标题就是页面 H1）；
+ *   它的芯片是「空的子文件夹」——没书签也没子文件夹的文件夹，显示成可点的芯片而不是空分组。
+ * - 之后每个非空子文件夹按 Chrome 顺序一组，分组体是它的直属书签 + 更深一层子文件夹芯片。
  */
 export function folderGroups(snapshot: BookmarkSnapshot, folderId: string): readonly FolderGroup[] {
   const folder = snapshot.folder(folderId);
   if (folder === undefined) return [];
+  const emptySubfolderChips: FolderChip[] = [];
   const groups: FolderGroup[] = [
     {
       folderId: folder.id,
       displayName: folder.displayName,
       kind: 'direct',
       bookmarks: snapshot.directBookmarks(folder.id),
-      chips: [],
+      chips: emptySubfolderChips,
     },
   ];
   for (const childId of folder.childFolderIds) {
     const child = snapshot.folder(childId);
     if (child === undefined) continue;
+    if (isEmptyFolder(child)) {
+      emptySubfolderChips.push({ id: child.id, displayName: child.displayName, bookmarkCount: 0 });
+      continue;
+    }
     groups.push({
       folderId: child.id,
       displayName: child.displayName,

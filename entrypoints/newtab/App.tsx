@@ -111,6 +111,10 @@ export function App() {
 
   return (
     <div className="app" data-view={preferences.view}>
+      {/* 跳过侧栏与工具栏，直接到主视图内容（键盘用户不用一路 Tab 过去）。 */}
+      <a className="skip-link" href="#main-content">
+        跳到主内容
+      </a>
       <Sidebar
         snapshot={snapshot}
         currentFolderId={currentFolder?.id ?? null}
@@ -137,7 +141,7 @@ export function App() {
           onSelectTheme={selectTheme}
           onAppearanceMenuOpenChange={setAppearanceMenuOpen}
         />
-        <div className="content">
+        <main className="content" id="main-content" tabIndex={-1}>
           <MainView
             state={state}
             currentFolder={currentFolder}
@@ -145,7 +149,7 @@ export function App() {
             onRetry={coordinator.retry}
             onSelectFolder={selectFolder}
           />
-        </div>
+        </main>
       </div>
       {drawerOpen ? <div className="drawer-scrim" aria-hidden="true" onClick={closeDrawerToToggle} /> : null}
       {searchSession === null ? null : (

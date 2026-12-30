@@ -6,6 +6,9 @@ import { folderGroups, isEmptyFolder } from '~/src/domain/navigation';
 import { FolderGroupSection } from './group';
 import { AlertIcon, FolderIcon } from './icons';
 
+/** 当前文件夹标题（H1）的 id：直属书签组用它做 aria-labelledby。 */
+export const FOLDER_TITLE_ID = 'folder-title';
+
 /** 读取中的骨架卡片数：按最常见的 3 列网格铺满一屏。 */
 const SKELETON_CARDS = 9;
 
@@ -60,7 +63,7 @@ function EmptyFolder(): JSX.Element {
 }
 
 /**
- * 读取失败：给一句人话和一歩能做的事（重试），原始错误信息折进「详情」。
+ * 读取失败：给一句人话和一步能做的事（重试），原始错误信息折进「详情」。
  * stale 为真表示还有上一次的快照在显示，只是这次没读到最新的。
  */
 function ReadError({
@@ -96,7 +99,10 @@ function ReadError({
   );
 }
 
-/** 主视图头部：当前文件夹图标 + 显示名 + 面包屑（祖先可点，点击进入该文件夹）。 */
+/**
+ * 主视图头部：文件夹图标 + 面包屑。祖先文件夹是可点的面包屑，最后一项就是当前文件夹的 H1
+ * （同一行里放大加粗，不再在标题下面重复一遍当前文件夹）。
+ */
 function FolderHeader({
   snapshot,
   folder,
@@ -107,32 +113,33 @@ function FolderHeader({
   readonly onSelectFolder: (folderId: string) => void;
 }): JSX.Element {
   const ancestors = snapshot.ancestors(folder.id);
+  const path = ancestors.slice(0, -1);
+  const list = (
+    <ol className="breadcrumbs__list">
+      {path.map((ancestor) => (
+        <li key={ancestor.id} className="breadcrumbs__item">
+          <button type="button" className="breadcrumbs__link" onClick={() => onSelectFolder(ancestor.id)}>
+            {ancestor.displayName}
+          </button>
+        </li>
+      ))}
+      <li className="breadcrumbs__item">
+        <h1 id={FOLDER_TITLE_ID} className="breadcrumbs__current" aria-current="page">
+          {folder.displayName}
+        </h1>
+      </li>
+    </ol>
+  );
   return (
     <header className="folder-header">
-      <div className="folder-header__title">
-        <FolderIcon className="folder-header__icon" />
-        <h1>{folder.displayName}</h1>
-      </div>
-      <nav className="breadcrumbs" aria-label="面包屑">
-        <ol className="breadcrumbs__list">
-          {ancestors.map((ancestor, index) => {
-            const isLast = index === ancestors.length - 1;
-            return (
-              <li key={ancestor.id} className="breadcrumbs__item">
-                {isLast ? (
-                  <span className="breadcrumbs__current" aria-current="page">
-                    {ancestor.displayName}
-                  </span>
-                ) : (
-                  <button type="button" className="breadcrumbs__link" onClick={() => onSelectFolder(ancestor.id)}>
-                    {ancestor.displayName}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
+      <FolderIcon className="folder-header__icon" />
+      {path.length > 0 ? (
+        <nav className="breadcrumbs" aria-label="面包屑">
+          {list}
+        </nav>
+      ) : (
+        <div className="breadcrumbs">{list}</div>
+      )}
     </header>
   );
 }
@@ -173,7 +180,9 @@ export function MainView({ state, currentFolder, view, onRetry, onSelectFolder }
               snapshot={snapshot}
               folderId={group.folderId}
               kind={group.kind}
+              chips={group.chips}
               collapsed={collapsedGroups.has(`${group.kind}:${group.folderId}`)}
+              labelledBy={FOLDER_TITLE_ID}
               onToggle={toggleGroup}
               onEnterFolder={onSelectFolder}
             />

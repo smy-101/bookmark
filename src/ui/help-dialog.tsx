@@ -9,10 +9,11 @@ interface HelpDialogProps {
 
 /**
  * 快捷键与说明对话框：原生 <dialog> 模态，静态列出全部快捷键和规则。
- * 打开时聚焦关闭按钮；Esc、关闭按钮或点击遮罩关闭，焦点由外层 useHelpDialog 还给触发元素。
+ * 打开时聚焦正文（正文可聚焦，窗口矮的时候 PageDown / 方向键能把内容滚到底）；
+ * Esc、关闭按钮或点击遮罩关闭，焦点由外层 useHelpDialog 还给触发元素。
  */
 export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
     if (event.key !== 'Escape') return;
@@ -25,7 +26,7 @@ export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
     <ModalDialog
       className="help-dialog"
       labelledBy="help-dialog-title"
-      initialFocusRef={closeRef}
+      initialFocusRef={bodyRef}
       onClose={onClose}
       onKeyDown={handleKeyDown}
     >
@@ -34,7 +35,6 @@ export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
           {HELP_TITLE}
         </h2>
         <button
-          ref={closeRef}
           type="button"
           className="help-dialog__close"
           aria-label="关闭"
@@ -44,7 +44,7 @@ export function HelpDialog({ onClose }: HelpDialogProps): JSX.Element {
           <CloseIcon />
         </button>
       </header>
-      <div className="help-dialog__body">
+      <div className="help-dialog__body" ref={bodyRef} tabIndex={0}>
         <section className="help-dialog__section" aria-labelledby="help-shortcuts-title">
           <h3 id="help-shortcuts-title" className="help-dialog__section-title">
             快捷键

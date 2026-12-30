@@ -10,16 +10,20 @@ export interface SidebarRowProps {
   readonly current: boolean;
   /** 当前文件夹的祖先：强制展开，不能折叠（否则当前行会从侧栏消失）。 */
   readonly lockedOpen: boolean;
+  /** 这一行是不是树里的 Tab 停靠点（roving tabindex：整棵树只有一个 Tab 停靠点）。 */
+  readonly tabStop: boolean;
   readonly onSelect: (folderId: string) => void;
   readonly onToggle: (folderId: string) => void;
+  /** 行本身的按键（Enter / Space / 方向键 / Home / End），由侧栏统一处理。 */
+  readonly onRowKeyDown: (event: KeyboardEvent<HTMLDivElement>, folderId: string) => void;
+  /** 这一行拿到焦点：把树的 Tab 停靠点移到它上面。 */
+  readonly onRowFocus: (folderId: string) => void;
 }
-
-/** 缩进档位上限：比这更深的文件夹不再继续往右挤，给名字留宽度。 */
-const MAX_INDENT_DEPTH = 10;
 
 /**
  * 侧栏树的一行：文件夹图标 + 显示名 + 展开箭头（有子文件夹时）。
  * 用 memo 包裹且只收原始类型 props + 稳定回调：切换当前文件夹时，没变的行不重渲染。
+ * 缩进由外层的 \`role="group"\` 容器负责（每深一层缩进 16px）。
  */
 export const SidebarRow = memo(function SidebarRow({
   folderId,
@@ -29,8 +33,11 @@ export const SidebarRow = memo(function SidebarRow({
   expanded,
   current,
   lockedOpen,
+  tabStop,
   onSelect,
   onToggle,
+  onRowKeyDown,
+  onRowFocus,
 }: SidebarRowProps): JSX.Element {
   const canToggle = hasChildren && !lockedOpen;
   const handleToggle = (event: MouseEvent<HTMLButtonElement>): void => {
@@ -40,29 +47,20 @@ export const SidebarRow = memo(function SidebarRow({
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     // 只处理行本身的按键：展开按钮上的 Enter / Space 由按钮自己触发折叠。
     if (event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      onSelect(folderId);
-    } else if (event.key === 'ArrowRight' && canToggle && !expanded) {
-      event.preventDefault();
-      onToggle(folderId);
-    } else if (event.key === 'ArrowLeft' && canToggle && expanded) {
-      event.preventDefault();
-      onToggle(folderId);
-    }
+    onRowKeyDown(event, folderId);
   };
   return (
     <div
       role="treeitem"
       className={current ? 'tree-row tree-row--current' : 'tree-row'}
       data-folder-id={folderId}
-      data-depth={Math.min(depth, MAX_INDENT_DEPTH)}
       aria-level={depth}
       aria-expanded={hasChildren ? expanded : undefined}
       aria-current={current ? 'true' : undefined}
-      tabIndex={0}
+      tabIndex={tabStop ? 0 : -1}
       onClick={() => onSelect(folderId)}
       onKeyDown={handleKeyDown}
+      onFocus={() => onRowFocus(folderId)}
     >
       {canToggle ? (
         <button

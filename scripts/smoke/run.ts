@@ -716,6 +716,7 @@ async function driveNewtab(
   await assertSearchPolish(cdp, sessionId, checks);
   await assertThemeViewPreferences(cdp, sessionId, checks);
   await assertHelpAndShortcuts(cdp, sessionId, checks);
+  await assertNavigationA11y(cdp, sessionId, checks);
   await assertResponsiveLayout(cdp, sessionId, checks);
   assertQuietPage(collector.events, checks);
 }
@@ -1167,7 +1168,8 @@ interface SidebarProbe {
 
 interface ChipProbe {
   readonly name: string;
-  readonly count: number;
+  /** 界面上显示的数量文字：数字，空的子文件夹是「空」。 */
+  readonly countText: string;
   readonly label: string;
 }
 
@@ -1175,7 +1177,12 @@ interface GroupProbe {
   readonly name: string;
   readonly kind: string;
   readonly folderId: string;
-  readonly count: number;
+  /** 分组头的直属书签数；直属书签组没有分组头，是 null。 */
+  readonly count: number | null;
+  /** 有没有分组头（直属书签组没有）。 */
+  readonly hasHeader: boolean;
+  /** 分组头里有没有「进入文件夹」的按钮。 */
+  readonly canEnter: boolean;
   readonly chips: readonly ChipProbe[];
   readonly cardTitles: readonly string[];
 }
@@ -1220,18 +1227,23 @@ const SIDEBAR_EXPRESSION = `(() => {
   };
 })()`;
 
-const GROUPS_EXPRESSION = `Array.from(document.querySelectorAll('.groups > .group')).map((group) => ({
-  name: group.querySelector('.group__title')?.textContent ?? '',
-  kind: group.getAttribute('data-kind') ?? '',
-  folderId: group.getAttribute('data-folder-id') ?? '',
-  count: Number(group.querySelector('.group__count')?.textContent ?? 'NaN'),
-  chips: Array.from(group.querySelectorAll('.chip')).map((chip) => ({
-    name: chip.querySelector('.chip__name')?.textContent ?? '',
-    count: Number(chip.querySelector('.chip__count')?.textContent ?? 'NaN'),
-    label: chip.getAttribute('aria-label') ?? '',
-  })),
-  cardTitles: Array.from(group.querySelectorAll('ul[role="list"] > li')).map((li) => li.querySelector('.card__title')?.textContent ?? ''),
-}))`;
+const GROUPS_EXPRESSION = `Array.from(document.querySelectorAll('.groups > .group')).map((group) => {
+  const countText = group.querySelector('.group__count')?.textContent ?? null;
+  return {
+    name: group.querySelector('.group__name')?.textContent ?? '',
+    kind: group.getAttribute('data-kind') ?? '',
+    folderId: group.getAttribute('data-folder-id') ?? '',
+    count: countText === null ? null : Number(countText),
+    hasHeader: group.querySelector('.group__header') !== null,
+    canEnter: group.querySelector('.group__enter') !== null,
+    chips: Array.from(group.querySelectorAll('.chip')).map((chip) => ({
+      name: chip.querySelector('.chip__name')?.textContent ?? '',
+      countText: chip.querySelector('.chip__count')?.textContent ?? '',
+      label: chip.getAttribute('aria-label') ?? '',
+    })),
+    cardTitles: Array.from(group.querySelectorAll('ul[role="list"] > li')).map((li) => li.querySelector('.card__title')?.textContent ?? ''),
+  };
+})`;
 
 const BREADCRUMBS_EXPRESSION = `({
   items: Array.from(document.querySelectorAll('.breadcrumbs__item')).map((item) => item.textContent?.trim() ?? ''),
@@ -1302,14 +1314,16 @@ function asGroupProbes(value: unknown): readonly GroupProbe[] {
         name: asString(group['name']) ?? '',
         kind: asString(group['kind']) ?? '',
         folderId: asString(group['folderId']) ?? '',
-        count: typeof group['count'] === 'number' ? group['count'] : Number.NaN,
+        count: typeof group['count'] === 'number' ? group['count'] : null,
+        hasHeader: group['hasHeader'] === true,
+        canEnter: group['canEnter'] === true,
         chips: asArray(group['chips']).flatMap((chipRow) => {
           const chip = asRecord(chipRow);
           if (chip === undefined) return [];
           return [
             {
               name: asString(chip['name']) ?? '',
-              count: typeof chip['count'] === 'number' ? chip['count'] : Number.NaN,
+              countText: asString(chip['countText']) ?? '',
               label: asString(chip['label']) ?? '',
             },
           ];
@@ -1361,10 +1375,13 @@ function groupsMatch(actual: readonly GroupProbe[], expected: readonly ExpectedG
         group.name === want.name &&
         group.kind === want.kind &&
         group.count === want.count &&
+        // 直属书签组没有分组头；子文件夹组的分组头里有「进入文件夹」的按钮。
+        group.hasHeader === (want.kind === 'folder') &&
+        group.canEnter === (want.kind === 'folder') &&
         group.chips.length === want.chips.length &&
         group.chips.every((chip, j) => {
           const wantChip = want.chips[j];
-          return wantChip !== undefined && chip.name === wantChip.name && chip.count === wantChip.count;
+          return wantChip !== undefined && chip.name === wantChip.name && chip.countText === wantChip.countText;
         })
       );
     })
@@ -1520,7 +1537,11 @@ const chipExpression = (name: string): string =>
   `Array.from(document.querySelectorAll('.groups .chip')).find((chip) => chip.querySelector('.chip__name')?.textContent === ${JSON.stringify(name)}) ?? null`;
 
 const groupToggleExpression = (name: string): string =>
-  `Array.from(document.querySelectorAll('.groups > .group')).find((group) => group.querySelector('.group__title')?.textContent === ${JSON.stringify(name)})?.querySelector('.group__toggle') ?? null`;
+  `Array.from(document.querySelectorAll('.groups > .group')).find((group) => group.querySelector('.group__name')?.textContent === ${JSON.stringify(name)})?.querySelector('.group__toggle') ?? null`;
+
+/** 分组头整行的「进入文件夹」按钮（票 09）。 */
+const groupEnterExpression = (name: string): string =>
+  `Array.from(document.querySelectorAll('.groups > .group')).find((group) => group.querySelector('.group__name')?.textContent === ${JSON.stringify(name)})?.querySelector('.group__enter') ?? null`;
 
 const breadcrumbLinkExpression = (name: string): string =>
   `Array.from(document.querySelectorAll('.breadcrumbs__link')).find((link) => (link.textContent ?? '').trim() === ${JSON.stringify(name)}) ?? null`;
@@ -1570,7 +1591,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     '「工具」分组里的芯片「前端」文案含共含书签数 2（可见数字与 aria-label 都有）',
     chip !== undefined &&
       chip.name === FIXTURE_FOLDER_NAMES.frontend &&
-      chip.count === 2 &&
+      chip.countText === '2' &&
       chip.label.includes(FIXTURE_FOLDER_NAMES.frontend) &&
       chip.label.includes('2'),
     JSON.stringify(chip),
@@ -1578,7 +1599,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
 
   const crumbs = await readBreadcrumbs(cdp, sessionId);
   checks.add(
-    '主视图头部的面包屑是当前路径「书签栏」，当前项不可点',
+    '主视图头部只有当前文件夹的标题 H1（路径尾项，也就是当前文件夹本身），根文件夹没有可点的祖先',
     crumbs !== undefined &&
       JSON.stringify(crumbs.items) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]) &&
       crumbs.links.length === 0 &&
@@ -1594,8 +1615,8 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     sessionId,
     (value) => {
       const tools = value.find((group) => group.name === FIXTURE_FOLDER_NAMES.tools);
-      const bar = value.find((group) => group.name === FIXTURE_FOLDER_NAMES.bar);
-      return tools !== undefined && tools.cardTitles.length === 0 && tools.chips.length === 0 && (bar?.cardTitles.length ?? 0) > 0;
+      const direct = value.find((group) => group.kind === 'direct');
+      return tools !== undefined && tools.cardTitles.length === 0 && tools.chips.length === 0 && (direct?.cardTitles.length ?? 0) > 0;
     },
     1_500,
   );
@@ -1804,6 +1825,37 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     JSON.stringify({ h1: workH1.value, crumbs: workCrumbs.value }),
   );
 
+  // 票 09：分组头整行（名字 + 数量）就是「进入文件夹」的按钮
+  await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.bar));
+  await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
+  await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
+  const enterClicked = await clickExpression(cdp, sessionId, groupEnterExpression(FIXTURE_FOLDER_NAMES.tools));
+  const toolsByEnterH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.tools, 1_500);
+  const toolsByEnterCrumbs = await waitForBreadcrumbs(
+    cdp,
+    sessionId,
+    [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.tools],
+    [FIXTURE_FOLDER_NAMES.bar],
+    1_500,
+  );
+  const enterLabel = await evaluate<string>(
+    cdp,
+    sessionId,
+    `document.querySelector('.group__enter')?.getAttribute('aria-label') ?? ''`,
+  );
+  checks.add(
+    '点子文件夹分组头整行（分组名 + 直属书签数）进入该文件夹；按钮的 aria-label 写明「进入文件夹」与数量，面包屑跟着变',
+    enterClicked &&
+      toolsByEnterH1.ok &&
+      toolsByEnterCrumbs.ok &&
+      (enterLabel ?? '').includes('进入文件夹') &&
+      (enterLabel ?? '').includes('2'),
+    JSON.stringify({ h1: toolsByEnterH1.value, crumbs: toolsByEnterCrumbs.value, enterLabel }),
+  );
+  await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.bar));
+  await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
+  await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
+
   const barId = expandedSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.id ?? '';
   const tempFolderId = await evaluate<string>(
     cdp,
@@ -1824,7 +1876,27 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     typeof tempFolderId === 'string' && tempFolderId !== '' && tempRow.ok,
     String(tempFolderId),
   );
-  const tempClicked = await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.temporaryEmpty));
+  const tempChip = await waitForGroups(
+    cdp,
+    sessionId,
+    (value) => {
+      const direct = value.find((group) => group.kind === 'direct');
+      return direct?.chips.some((chip) => chip.name === FIXTURE_FOLDER_NAMES.temporaryEmpty && chip.countText === '空') === true;
+    },
+    2_500,
+  );
+  const tempChipProbe = tempChip.value
+    ?.find((group) => group.kind === 'direct')
+    ?.chips.find((chip) => chip.name === FIXTURE_FOLDER_NAMES.temporaryEmpty);
+  checks.add(
+    '空的子文件夹不单独成组，而是直属书签组里的芯片「临时空文件夹 · 空」（aria-label 写明空文件夹）',
+    tempChip.ok && tempChipProbe !== undefined && tempChipProbe.countText === '空' && tempChipProbe.label.includes('空文件夹'),
+    JSON.stringify({
+      groups: tempChip.value?.map((group) => [group.kind, group.name, group.chips.map((chip) => [chip.name, chip.countText])]),
+      chip: tempChipProbe,
+    }),
+  );
+  const tempClicked = await clickExpression(cdp, sessionId, chipExpression(FIXTURE_FOLDER_NAMES.temporaryEmpty));
   const tempH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.temporaryEmpty, 1_500);
   const emptyText = await waitForExpression<string | null>(
     cdp,
@@ -1835,7 +1907,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   );
   const tempGroupCount = (await readGroups(cdp, sessionId)).length;
   checks.add(
-    `进入空文件夹显示「${EXPECTED_EMPTY_FOLDER_TEXT}」且没有分组`,
+    `点空文件夹芯片进入后显示「${EXPECTED_EMPTY_FOLDER_TEXT}」且没有分组`,
     tempClicked && tempH1.ok && emptyText.ok && tempGroupCount === 0,
     JSON.stringify({ h1: tempH1.value, empty: emptyText.value, groups: tempGroupCount }),
   );
@@ -4024,6 +4096,265 @@ async function assertHelpAndShortcuts(cdp: CdpClient, sessionId: string, checks:
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// 票 09：信息架构简化后的可达性——跳转链接与 main、树键盘、对话框焦点与滚动、命中区
+// ---------------------------------------------------------------------------
+
+const A11Y_TREE_EXPRESSION = `(() => {
+  const tree = document.querySelector('[role="tree"]');
+  const rows = Array.from(document.querySelectorAll('[role="treeitem"]'));
+  const active = document.activeElement;
+  return {
+    names: rows.map((row) => row.querySelector('.tree-row__name')?.textContent ?? ''),
+    tabStops: rows.filter((row) => row.tabIndex === 0).map((row) => row.querySelector('.tree-row__name')?.textContent ?? ''),
+    positiveTabIndex: rows.filter((row) => row.tabIndex > 0).length,
+    groups: tree ? tree.querySelectorAll('[role="group"]').length : 0,
+    groupChildRoles: tree
+      ? Array.from(tree.querySelectorAll('[role="group"]')).map((group) =>
+          Array.from(group.children).map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase()).join(','),
+        )
+      : [],
+    activeName: active?.getAttribute('role') === 'treeitem' ? active.querySelector('.tree-row__name')?.textContent ?? '' : '',
+    activeClass: String(active?.className?.baseVal ?? active?.className ?? active?.tagName ?? ''),
+    current: rows.filter((row) => row.getAttribute('aria-current') === 'true').map((row) => row.querySelector('.tree-row__name')?.textContent ?? ''),
+  };
+})()`;
+
+async function readA11yTree(cdp: CdpClient, sessionId: string): Promise<Record<string, unknown>> {
+  return asRecord(await evaluate<unknown>(cdp, sessionId, A11Y_TREE_EXPRESSION)) ?? {};
+}
+
+async function focusTreeRow(cdp: CdpClient, sessionId: string, name: string): Promise<boolean> {
+  const focused = await evaluate<boolean>(
+    cdp,
+    sessionId,
+    `(() => {
+      const row = ${sidebarRowExpression(name)};
+      if (!row) return false;
+      row.focus();
+      return document.activeElement === row;
+    })()`,
+  );
+  return focused === true;
+}
+
+async function assertNavigationA11y(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 09 可达性：跳转链接与 main、树的键盘、对话框焦点、命中区]');
+
+  // 1) 跳转链接 + <main>
+  const skip = asRecord(
+    await evaluate<unknown>(
+      cdp,
+      sessionId,
+      `(() => {
+        const link = document.querySelector('.skip-link');
+        const main = document.querySelector('main#main-content');
+        const focusables = Array.from(document.querySelectorAll('a[href], button, input, [tabindex]')).filter(
+          (el) => !el.disabled && el.tabIndex >= 0 && !el.closest('[inert]'),
+        );
+        return {
+          hasLink: link !== null,
+          href: link?.getAttribute('href') ?? '',
+          text: link?.textContent?.trim() ?? '',
+          hasMain: main !== null && main.tagName === 'MAIN',
+          firstFocusable: String(focusables[0]?.className ?? focusables[0]?.tagName ?? ''),
+        };
+      })()`,
+    ),
+  );
+  await evaluate(cdp, sessionId, `document.querySelector('.skip-link')?.focus(); null`);
+  await pressKey(cdp, sessionId, ENTER_ACTIVATION_KEY);
+  await sleep(200);
+  const focusedAfterSkip = await evaluate<string>(cdp, sessionId, `document.activeElement?.id ?? ''`);
+  await evaluate(cdp, sessionId, `history.replaceState(null, '', location.pathname + location.search); null`);
+  checks.add(
+    '页面第一个可聚焦元素是「跳到主内容」链接，回车后焦点落到 <main id="main-content">',
+    skip?.['hasLink'] === true &&
+      skip['href'] === '#main-content' &&
+      skip['text'] === '跳到主内容' &&
+      skip['hasMain'] === true &&
+      String(skip['firstFocusable']).includes('skip-link') &&
+      focusedAfterSkip === 'main-content',
+    JSON.stringify({ skip, focusedAfterSkip }),
+  );
+
+  // 2) 侧栏树：roving tabindex、role=group、方向键与 Home/End
+  await evaluate(cdp, sessionId, `const m = document.querySelector('main#main-content'); m?.blur(); null`);
+  const initialTree = await readA11yTree(cdp, sessionId);
+  checks.add(
+    '侧栏树整棵树只有一个 Tab 停靠点（roving tabindex，没有正 tabindex），默认停在当前文件夹行；折叠时没有 group',
+    JSON.stringify(initialTree['tabStops']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]) &&
+      initialTree['positiveTabIndex'] === 0 &&
+      JSON.stringify(initialTree['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
+    JSON.stringify(initialTree),
+  );
+  await focusTreeRow(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar);
+  await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  const expandedByArrow = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    A11Y_TREE_EXPRESSION,
+    (value) => asStringArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.work),
+    1_500,
+  );
+  const expandedProbe = asRecord(expandedByArrow.value);
+  checks.add(
+    '在收起的文件夹行按 → 展开它：子行渲染在 role="group" 里，group 的子元素都是 treeitem，Tab 停靠点仍只有一个',
+    expandedByArrow.ok &&
+      typeof expandedProbe?.['groups'] === 'number' &&
+      (expandedProbe['groups'] as number) >= 1 &&
+      asStringArray(expandedProbe['groupChildRoles']).every((roles) => roles.split(',').every((role) => role === 'treeitem')) &&
+      JSON.stringify(expandedProbe['tabStops']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
+    JSON.stringify(expandedProbe),
+  );
+  await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  const afterRight = await readA11yTree(cdp, sessionId);
+  checks.add('已展开的文件夹行按 → 把焦点移到第一个子行（工作），不会切换当前文件夹', afterRight['activeName'] === FIXTURE_FOLDER_NAMES.work && JSON.stringify(afterRight['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]), JSON.stringify({ active: afterRight['activeName'], current: afterRight['current'] }));
+  await pressKey(cdp, sessionId, { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  const atTools = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  const toolsExpanded = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    A11Y_TREE_EXPRESSION,
+    (value) => asArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.frontend),
+    1_500,
+  );
+  await pressKey(cdp, sessionId, { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  const atFrontend = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+  const backAtTools = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+  const toolsCollapsed = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    A11Y_TREE_EXPRESSION,
+    (value) => asArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.frontend) === false,
+    1_500,
+  );
+  await pressKey(cdp, sessionId, { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+  const backAtBar = await readA11yTree(cdp, sessionId);
+  checks.add(
+    '↑↓ 在可见行之间移动焦点；→ 展开折叠的分组（工具）、← 收起已展开的分组，再按 ← 回到父行（书签栏）；全程不改当前文件夹',
+    atTools['activeName'] === FIXTURE_FOLDER_NAMES.tools &&
+      toolsExpanded.ok &&
+      atFrontend['activeName'] === FIXTURE_FOLDER_NAMES.frontend &&
+      backAtTools['activeName'] === FIXTURE_FOLDER_NAMES.tools &&
+      toolsCollapsed.ok &&
+      backAtBar['activeName'] === FIXTURE_FOLDER_NAMES.bar &&
+      JSON.stringify(backAtBar['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
+    JSON.stringify({ atTools: atTools['activeName'], toolsExpanded: toolsExpanded.ok, atFrontend: atFrontend['activeName'], backAtTools: backAtTools['activeName'], toolsCollapsed: toolsCollapsed.ok, backAtBar: backAtBar['activeName'] }),
+  );
+  await pressKey(cdp, sessionId, { key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+  const atEnd = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+  const atHome = await readA11yTree(cdp, sessionId);
+  checks.add('End 跳到最后一个可见行（其他书签），Home 回到第一个（书签栏）', atEnd['activeName'] === FIXTURE_FOLDER_NAMES.other && atHome['activeName'] === FIXTURE_FOLDER_NAMES.bar, JSON.stringify({ end: atEnd['activeName'], home: atHome['activeName'] }));
+
+  // 回车进入文件夹；Tab 离开后 Shift+Tab 回来仍停在同一行（roving tabindex 跟着焦点走）
+  await pressKey(cdp, sessionId, { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  await pressKey(cdp, sessionId, ENTER_ACTIVATION_KEY);
+  const workByEnter = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.work, 1_500);
+  const afterEnter = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await pressKey(cdp, sessionId, { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+  const afterTabRoundTrip = await readA11yTree(cdp, sessionId);
+  checks.add(
+    '焦点在文件夹行上按 Enter 进入它；Tab 离开树再 Shift+Tab 回来，焦点仍落在刚才那一行（工作）',
+    workByEnter.ok &&
+      JSON.stringify(afterEnter['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.work]) &&
+      afterTabRoundTrip['activeName'] === FIXTURE_FOLDER_NAMES.work,
+    JSON.stringify({ h1: workByEnter.value, current: afterEnter['current'], afterTab: afterTabRoundTrip['activeName'], activeClass: afterTabRoundTrip['activeClass'] }),
+  );
+  await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.bar));
+  await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
+  // 把树收回初始形态（书签栏单元格手动展开过，折叠它；工具已折叠）
+  await focusTreeRow(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar);
+  await pressKey(cdp, sessionId, { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+  await sleep(150);
+
+  // 3) 帮助对话框：初始焦点在正文（可滚动）、Tab 循环、矮窗口 PageDown 能滚
+  await setSmokeViewport(cdp, sessionId, VIEWPORT.width, 460);
+  await evaluate(cdp, sessionId, `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`);
+  await pressKey(cdp, sessionId, QUESTION_KEY);
+  await waitForHelpDialog(cdp, sessionId, (probe) => probe.open && probe.focusedInside, 2_000);
+  const helpFocus = await evaluate<unknown>(
+    cdp,
+    sessionId,
+    `(() => {
+      const body = document.querySelector('.help-dialog__body');
+      return {
+        activeClass: String(document.activeElement?.className ?? ''),
+        scrollable: body ? body.scrollHeight > body.clientHeight : false,
+        scrollTop: body?.scrollTop ?? -1,
+      };
+    })()`,
+  );
+  await pressKey(cdp, sessionId, { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 });
+  await sleep(250);
+  const scrollAfterPageDown = await evaluate<number>(cdp, sessionId, `document.querySelector('.help-dialog__body')?.scrollTop ?? -1`);
+  const pageDownProbe = asRecord(helpFocus);
+  checks.add(
+    '帮助对话框打开时焦点落在正文上（不是关闭按钮）；窗口矮到需要滚动时 PageDown 能把正文滚下去',
+    String(pageDownProbe?.['activeClass']).includes('help-dialog__body') && pageDownProbe?.['scrollable'] === true && (scrollAfterPageDown ?? -1) > 0,
+    JSON.stringify({ helpFocus, scrollAfterPageDown }),
+  );
+  await pressKey(cdp, sessionId, { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  const tab1 = await evaluate<string>(cdp, sessionId, `String(document.activeElement?.className ?? '')`);
+  await pressKey(cdp, sessionId, { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  const tab2 = await evaluate<string>(cdp, sessionId, `String(document.activeElement?.className ?? '')`);
+  checks.add(
+    '帮助对话框里 Tab 在正文和关闭按钮之间循环（不出对话框、不落到浏览器界面）',
+    (tab1 ?? '').includes('help-dialog__close') && (tab2 ?? '').includes('help-dialog__body'),
+    JSON.stringify({ tab1, tab2 }),
+  );
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  await waitForExpression<unknown>(cdp, sessionId, HELP_PROBE_EXPRESSION, (value) => asHelpDialogProbe(value)?.open === false, 1_500);
+  await setSmokeViewport(cdp, sessionId, VIEWPORT.width, VIEWPORT.height);
+  await sleep(150);
+
+  // 4) 搜索面板：Tab 停在输入框上（面板只有一个可聚焦控件，焦点不会跑出页面）
+  await evaluate(cdp, sessionId, `document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null`);
+  await pressKey(cdp, sessionId, SLASH_KEY);
+  await waitForSearchPanel(cdp, sessionId, (probe) => probe.open && probe.focusedInput, 2_000);
+  await pressKey(cdp, sessionId, { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  const searchAfterTab = await waitForSearchPanel(cdp, sessionId, (probe) => probe.open && probe.focusedInput, 1_000);
+  checks.add('搜索面板里按 Tab 焦点仍留在输入框上（不跑到页面其它控件上）', searchAfterTab.ok, JSON.stringify({ focusedInput: searchAfterTab.probe?.focusedInput }));
+  await pressKey(cdp, sessionId, ESCAPE_KEY);
+  await waitForSearchPanelClosed(cdp, sessionId, 1_000);
+
+  // 5) 命中区：芯片 ≥ 32px、视图按钮 ≥ 32px、树与分组折叠按钮 ≥ 24px
+  const sizes = asRecord(
+    await evaluate<unknown>(
+      cdp,
+      sessionId,
+      `(() => {
+        const rect = (selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const box = el.getBoundingClientRect();
+          return { w: Math.round(box.width), h: Math.round(box.height) };
+        };
+        return {
+          chip: rect('.chip'),
+          viewOption: rect('.toolbar__view-option'),
+          treeToggle: rect('.tree-row__toggle'),
+          groupToggle: rect('.group__toggle'),
+        };
+      })()`,
+    ),
+  );
+  const h = (key: string): number => {
+    const box = asRecord(sizes?.[key]);
+    return typeof box?.['h'] === 'number' ? box['h'] : 0;
+  };
+  checks.add(
+    '命中区：芯片高 ≥ 32px、视图按钮 32×32、树展开箭头与分组折叠按钮 ≥ 24px',
+    h('chip') >= 32 && h('viewOption') >= 32 && h('treeToggle') >= 24 && h('groupToggle') >= 24,
+    JSON.stringify(sizes),
+  );
+}
 
 // ---------------------------------------------------------------------------
 // 票 09：窄屏抽屉与零横向滚动

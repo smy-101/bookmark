@@ -88,6 +88,28 @@ body {
     sans-serif;
 }
 
+/* 跳到主内容：平时在视口外，聚焦时出现在左上角。 */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-size: 0.875rem;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* 页面布局：左侧栏 + 右主区域（工具栏 + 内容区）。 */
 .app {
   display: flex;
@@ -102,6 +124,11 @@ body {
 }
 
 /* 内容区最大宽 1760px；主视图头部与分组区最大宽 1540px，保证网格最多 4 列（5 列至少需要 1548px）。 */
+/* 跳转链接把焦点落在这里时不画整块焦点环（内容区不是按钮）。 */
+.content:focus {
+  outline: none;
+}
+
 .content {
   width: 100%;
   max-width: 1760px;
@@ -141,13 +168,11 @@ body {
   padding: 0 2px 8px 8px;
 }
 
-.sidebar__brand {
-  font-size: 0.9375rem;
+.sidebar__title {
+  font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  letter-spacing: 0.02em;
+  color: var(--fg-secondary);
 }
 
 /* 抽屉的关闭按钮（只在窄屏出现）。 */
@@ -198,57 +223,10 @@ body {
   font-size: 0.875rem;
 }
 
-/* 深层缩进：每多一层多缩进 16px（不用内联样式做布局）。 */
-.tree-row[data-depth='2'] {
-  padding-left: 20px;
+/* 缩进由嵌套的 role="group" 容器负责：每深一层缩进 16px（不用内联样式做布局）。 */
+.tree-group {
+  padding-left: 16px;
 }
-
-.tree-row[data-depth='3'] {
-  padding-left: 36px;
-}
-
-.tree-row[data-depth='4'] {
-  padding-left: 52px;
-}
-
-.tree-row[data-depth='5'] {
-  padding-left: 68px;
-}
-
-.tree-row[data-depth='6'] {
-  padding-left: 84px;
-}
-
-.tree-row[data-depth='7'] {
-  padding-left: 100px;
-}
-
-.tree-row[data-depth='8'] {
-  padding-left: 116px;
-}
-
-.tree-row[data-depth='9'] {
-  padding-left: 132px;
-}
-
-.tree-row[data-depth='10'] {
-  padding-left: 148px;
-}
-
-.tree-row:hover {
-  background: var(--bg-hover);
-}
-
-.tree-row:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-
-.tree-row--current {
-  background: var(--accent-bg);
-  font-weight: 600;
-}
-
 /* 命中区 24×24（WCAG 2.5.8 的下限），箭头本身仍是 14px。 */
 .tree-row__toggle {
   flex: 0 0 auto;
@@ -460,9 +438,9 @@ body {
 }
 
 .toolbar__view-option {
-  width: 28px;
-  height: 28px;
-  border-radius: 5px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
   color: var(--fg-muted);
 }
 
@@ -542,62 +520,54 @@ body {
   min-width: 0;
 }
 
-/* ---------- 主视图头部 ---------- */
+/* ---------- 主视图头部：文件夹图标 + 祖先面包屑 + 当前文件夹标题（H1 就是路径尾项） ---------- */
 
 .folder-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   max-width: 1540px;
   margin-bottom: 20px;
 }
 
-.folder-header__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
 .folder-header__icon {
   flex: 0 0 auto;
+  align-self: center;
   width: 20px;
   height: 20px;
   color: var(--fg-secondary);
 }
 
-.folder-header h1 {
-  margin: 0;
-  font-size: 1.375rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.breadcrumbs {
+  min-width: 0;
 }
 
 .breadcrumbs__list {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: var(--fg-muted);
 }
 
 .breadcrumbs__item {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   min-width: 0;
 }
 
 .breadcrumbs__item + .breadcrumbs__item::before {
   content: '/';
-  margin: 0 6px;
+  margin: 0 8px;
   color: var(--fg-faint);
 }
 
 .breadcrumbs__link {
-  padding: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -617,7 +587,13 @@ body {
 }
 
 .breadcrumbs__current {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
   color: var(--fg);
+  overflow-wrap: anywhere;
 }
 
 /* ---------- 分组 ---------- */
@@ -632,9 +608,48 @@ body {
 .group__header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 4px;
+  margin-bottom: 12px;
   min-width: 0;
+}
+
+/* 分组头整行是「进入文件夹」的按钮（分组名 + 直属书签数都在里面）。 */
+.group__title {
+  flex: 1 1 auto;
+  margin: 0;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.group__enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 8px 4px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group__enter:hover {
+  background: var(--bg-hover);
+}
+
+.group__enter:hover .group__name {
+  text-decoration: underline;
+}
+
+.group__enter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .group__icon {
@@ -644,10 +659,7 @@ body {
   color: var(--fg-secondary);
 }
 
-.group__title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
+.group__name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -659,9 +671,11 @@ body {
   border-radius: 999px;
   background: var(--bg-subtle);
   font-size: 0.75rem;
+  font-weight: 400;
   color: var(--fg-muted);
 }
 
+/* 折叠按钮：平时收着（悬停 / 聚焦时才显形），键盘 Tab 到它时也会显示。 */
 .group__toggle {
   flex: 0 0 auto;
   display: grid;
@@ -670,10 +684,23 @@ body {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-muted);
   cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.group__header:hover .group__toggle,
+.group__toggle:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .group__toggle {
+    opacity: 1;
+  }
 }
 
 .group__toggle:hover {
@@ -699,7 +726,9 @@ body {
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding: 6px 10px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
@@ -1469,6 +1498,16 @@ body {
   padding: 16px;
 }
 
+/* 正文自己可聚焦（键盘能滚动）；焦点环画在整块对话框上，不把正文框成一个蓝框。 */
+.help-dialog__body:focus-visible {
+  outline: none;
+}
+
+.help-dialog:has(.help-dialog__body:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .help-dialog__section-title {
   margin: 0 0 8px;
   font-size: 0.875rem;
@@ -1648,14 +1687,8 @@ body {
     padding: 16px 16px 32px;
   }
 
-  .folder-header__title {
-    min-width: 0;
-  }
-
-  .folder-header h1 {
+  .breadcrumbs__current {
     font-size: 1.25rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .groups {
@@ -1664,7 +1697,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar {
+  .sidebar,
+  .group__toggle {
     transition: none;
   }
 

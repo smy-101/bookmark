@@ -185,35 +185,42 @@ export const FIXTURE_FOLDER_NAMES = {
 /** 票 04 冒烟的期望值：侧栏显示的根文件夹（夹具里「移动设备书签」为空，不显示）。 */
 export const EXPECTED_SIDEBAR_ROOTS: readonly string[] = [FIXTURE_FOLDER_NAMES.bar, FIXTURE_FOLDER_NAMES.other];
 
+/** 分组体里的芯片（更深一层子文件夹或空的子文件夹）：`countText` 是界面上显示的数量文字，空的子文件夹显示「空」。 */
+export interface ExpectedChip {
+  readonly name: string;
+  readonly countText: string;
+}
+
+/**
+ * 票 04 / 09 冒烟：一个分组。
+ * 直属书签组（direct）界面上没有分组头：`name` 是空串、`count` 是 null，它的芯片是空的子文件夹；
+ * 子文件夹组（folder）的分组头整行可点进入文件夹，显示名称与直属书签数，芯片是更深一层子文件夹。
+ */
 export interface ExpectedGroup {
   readonly name: string;
   readonly kind: 'direct' | 'folder';
-  /** 分组头显示的直属书签数。 */
-  readonly count: number;
-  /** 分组体里的芯片：更深一层子文件夹与它共含的书签数。 */
-  readonly chips: readonly { readonly name: string; readonly count: number }[];
+  readonly count: number | null;
+  readonly chips: readonly ExpectedChip[];
 }
 
-/** 票 04 冒烟：书签栏视图的分组（第一组是书签栏直属书签，之后「工作」「工具」各一组）。 */
+/** 票 04 冒烟：书签栏视图的分组（第一组是书签栏直属书签、没有分组头，之后「工作」「工具」各一组）。 */
 export const EXPECTED_BAR_GROUPS: readonly ExpectedGroup[] = [
-  { name: FIXTURE_FOLDER_NAMES.bar, kind: 'direct', count: 5, chips: [] },
+  { name: '', kind: 'direct', count: null, chips: [] },
   { name: FIXTURE_FOLDER_NAMES.work, kind: 'folder', count: 3, chips: [] },
   {
     name: FIXTURE_FOLDER_NAMES.tools,
     kind: 'folder',
     count: 1,
-    chips: [{ name: FIXTURE_FOLDER_NAMES.frontend, count: 2 }],
+    chips: [{ name: FIXTURE_FOLDER_NAMES.frontend, countText: '2' }],
   },
 ];
 
 /** 票 04 冒烟：进入芯片「前端」后的分组（只有当前文件夹一组直属书签）。 */
-export const EXPECTED_FRONTEND_GROUPS: readonly ExpectedGroup[] = [
-  { name: FIXTURE_FOLDER_NAMES.frontend, kind: 'direct', count: 2, chips: [] },
-];
+export const EXPECTED_FRONTEND_GROUPS: readonly ExpectedGroup[] = [{ name: '', kind: 'direct', count: null, chips: [] }];
 
 /** 票 04 冒烟：进入「工具」后的分组。 */
 export const EXPECTED_TOOLS_GROUPS: readonly ExpectedGroup[] = [
-  { name: FIXTURE_FOLDER_NAMES.tools, kind: 'direct', count: 1, chips: [] },
+  { name: '', kind: 'direct', count: null, chips: [] },
   { name: FIXTURE_FOLDER_NAMES.frontend, kind: 'folder', count: 2, chips: [] },
 ];
 
@@ -235,9 +242,7 @@ export const EXPECTED_TOOLS_SIDEBAR_ROWS: readonly string[] = [
 ];
 
 /** 票 04 冒烟：进入「其他书签」后的分组。 */
-export const EXPECTED_OTHER_GROUPS: readonly ExpectedGroup[] = [
-  { name: FIXTURE_FOLDER_NAMES.other, kind: 'direct', count: 2, chips: [] },
-];
+export const EXPECTED_OTHER_GROUPS: readonly ExpectedGroup[] = [{ name: '', kind: 'direct', count: null, chips: [] }];
 
 /** 票 04 冒烟：当前文件夹被删除后的回退提示。 */
 export const EXPECTED_FOLDER_DELETED_TOAST = '该文件夹已被删除';
