@@ -63,7 +63,7 @@ npm run typecheck && npm run lint && npm test && npm run build && npm run smoke
 
 ## 票 10：悬停改「柔墨浅底」+ 侧栏「暖纸底 / 计数 / 底部概览」
 
-对应票 `.scratch/newtab-core/issues/10-hover-sidebar-polish.md`；本轮提交：`（哈希见下条「docs: 实施记录补全本轮提交的哈希」）`。
+对应票 `.scratch/newtab-core/issues/10-hover-sidebar-polish.md`；本轮提交：`9de7374`。
 
 - **卡片悬停**：`entrypoints/newtab/style.css` 把可打开卡片的悬停从「1px 焦点色 inset 描边 + 标题下划线」改为网格 / 列表统一的柔墨浅底 `background: var(--bg-hover)`，删除 `box-shadow` 与 `text-decoration`；悬停时 `.card__icon` / `.card__generic` 图标底板改 `var(--bg-subtle-hover)`（`.card__avatar` 与 favicon 图片不变）；`.card__body` / `.card__icon` / `.card__generic` 的 `background-color` 加 120ms ease 过渡，`prefers-reduced-motion: reduce` 时关闭；不可打开卡片（`.card--disabled`）保持无悬停效果；`:focus-visible` 的 2px 焦点环未改。
 - **侧栏暖纸底**：`--bg-sidebar` 浅色 `#fafaf7`、深色 `#14161b`（对比度实测：浅色弱化墨 `#5f6672` 5.53 : 1、次墨 `#57606a` 6.11 : 1；深色弱化墨 `#9aa5b1` 7.23 : 1、次墨 `#b7c0ca` 9.83 : 1），右侧 1px 分界线保留；≤900px 抽屉仍用 `--bg-elevated`。
