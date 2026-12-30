@@ -95,10 +95,11 @@ export function App() {
   // 打开搜索面板（`/` 或点工具栏搜索入口）也算搜索意图，触发拼音库按需加载；帮助对话框不触发。
   const handleOpenSearch = useCallback(() => {
     setAppearanceMenuOpen(false);
-    if (drawerOpen) closeDrawer();
+    // 从抽屉里开搜索：先关抽屉并把焦点交给工具栏开关，关掉搜索面板后焦点落回开关而不是 inert 里的行。
+    if (drawerOpen) closeDrawerToToggle();
     pinyinController.requestLoad();
     openPanel();
-  }, [openPanel, drawerOpen, closeDrawer]);
+  }, [openPanel, drawerOpen, closeDrawerToToggle]);
   const handleOpenHelp = useCallback(() => {
     setAppearanceMenuOpen(false);
     if (drawerOpen) {
