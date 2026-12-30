@@ -1591,8 +1591,8 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   const barRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === FIXTURE_FOLDER_NAMES.bar);
   const otherRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === FIXTURE_FOLDER_NAMES.other);
   checks.add(
-    '当前文件夹「书签栏」在侧栏高亮（aria-current）、箭头是静态展开状态（lockedOpen、不可手动折叠）并滚动到可见',
-    barRow?.current === true && barRow.inTreeView && barRow.expanded === 'true' && barRow.hasStaticToggle && !barRow.hasToggle,
+    '当前文件夹「书签栏」在侧栏高亮（aria-current）、默认展开，箭头是可点的折叠按钮（可手动收起）并滚动到可见',
+    barRow?.current === true && barRow.inTreeView && barRow.expanded === 'true' && barRow.hasToggle && !barRow.hasStaticToggle,
     JSON.stringify(barRow),
   );
   checks.add(
@@ -1604,6 +1604,35 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     '没有子文件夹的「其他书签」行不显示展开箭头',
     otherRow !== undefined && !otherRow.hasToggle && !otherRow.hasStaticToggle,
     JSON.stringify(otherRow),
+  );
+
+  const collapseCurrentClick = await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.bar));
+  const currentCollapsed = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) =>
+      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.bar && row.current && row.expanded === 'false') &&
+      !probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.work || row.name === FIXTURE_FOLDER_NAMES.tools),
+    1_500,
+  );
+  const reExpandCurrentClick = await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.bar));
+  const currentReExpanded = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) =>
+      JSON.stringify(sidebarNames(probe)) === JSON.stringify(EXPECTED_BAR_SIDEBAR_ROWS) &&
+      probe.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.expanded === 'true',
+    1_500,
+  );
+  checks.add(
+    '点当前文件夹「书签栏」的展开箭头可以收起它的子文件夹（当前行保留、高亮不变），再点一次重新展开',
+    collapseCurrentClick && currentCollapsed.ok && reExpandCurrentClick && currentReExpanded.ok,
+    JSON.stringify({
+      collapseCurrentClick,
+      collapsed: sidebarNames(currentCollapsed.probe),
+      reExpandCurrentClick,
+      reExpanded: sidebarNames(currentReExpanded.probe),
+    }),
   );
 
   const groups = await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
@@ -1812,10 +1841,11 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     2_000,
   );
   checks.add(
-    '点侧栏行「书签栏」成为当前文件夹后，它自身自动展开显示子文件夹行「工作」「工具」（当前文件夹箭头静态不可折叠）',
+    '点侧栏行「书签栏」成为当前文件夹后，它自身默认展开显示子文件夹行「工作」「工具」，箭头是可点的折叠按钮',
     barH1.ok &&
       expandedSidebar.ok &&
-      expandedSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.hasStaticToggle === true,
+      expandedSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.hasToggle === true &&
+      expandedSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.hasStaticToggle === false,
     JSON.stringify(sidebarNames(expandedSidebar.probe)),
   );
   const expandClicked = await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.tools));

@@ -26,7 +26,8 @@ interface SidebarProps {
 
 /**
  * 侧栏：每个根文件夹一棵树，点一行切换当前文件夹。
- * 展开集合只在内存：生效的展开集合 = 用户手动展开的集合 + 当前文件夹及其祖先（自动展开、离开后自然收回）。
+ * 展开集合只在内存：生效的展开集合 = 用户手动展开 / 收起的覆盖 + 当前文件夹的祖先（强制展开）+ 默认展开的当前文件夹
+ * （当前文件夹可以手动收起，只有严格祖先锁住不能折叠，否则当前行会从树里消失）。
  * 键盘按 ARIA 树的做法：整棵树一个 Tab 停靠点（roving tabindex），↑↓ Home End 移动焦点，→ 展开 / 进子行，
  * ← 收起 / 回父行，Enter 或 Space 进入文件夹。
  * 宽屏时是左侧固定栏（可收起）；窄屏时是抽屉，打开后焦点落在当前文件夹行，Esc 关闭。
@@ -41,19 +42,27 @@ export function Sidebar({
   collapsed,
   onOpenHelp,
 }: SidebarProps): JSX.Element {
-  const [manualExpanded, setManualExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  // 当前文件夹及其祖先：自动展开，离开后自然收回（当前文件夹也展开，露出它的直接子文件夹）。
-  const autoExpandedIds = useMemo(() => {
+  // 用户对某个文件夹展开 / 收起的手动覆盖：true = 手动展开，false = 手动收起；没有条目时按默认。
+  const [expandedOverrides, setExpandedOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  // 当前文件夹的严格祖先：强制展开、不能折叠（否则当前行会从侧栏消失）。
+  const lockedExpandedIds = useMemo(() => {
     if (snapshot === null || currentFolderId === null) return [];
-    return snapshot.ancestors(currentFolderId).map((folder) => folder.id);
+    return snapshot
+      .ancestors(currentFolderId)
+      .slice(0, -1)
+      .map((folder) => folder.id);
   }, [snapshot, currentFolderId]);
 
   const expandedIds = useMemo(() => {
-    if (autoExpandedIds.length === 0) return manualExpanded;
-    const next = new Set(manualExpanded);
-    for (const id of autoExpandedIds) next.add(id);
+    const next = new Set<string>();
+    for (const [folderId, expanded] of expandedOverrides) {
+      if (expanded) next.add(folderId);
+    }
+    for (const id of lockedExpandedIds) next.add(id);
+    // 当前文件夹默认展开，露出它的直接子文件夹；但用户手动收起后不再强制加回来。
+    if (currentFolderId !== null && expandedOverrides.get(currentFolderId) !== false) next.add(currentFolderId);
     return next;
-  }, [manualExpanded, autoExpandedIds]);
+  }, [currentFolderId, expandedOverrides, lockedExpandedIds]);
 
   const tree = useMemo<readonly SidebarNode[]>(
     () => (snapshot === null ? [] : sidebarTree(snapshot, expandedIds, currentFolderId)),
@@ -97,14 +106,19 @@ export function Sidebar({
     (row ?? closeRef.current)?.focus();
   }, [drawer, drawerOpen, currentFolderId]);
 
-  const handleToggle = useCallback((folderId: string) => {
-    setManualExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(folderId)) next.delete(folderId);
-      else next.add(folderId);
-      return next;
-    });
-  }, []);
+  const handleToggle = useCallback(
+    (folderId: string) => {
+      if (lockedExpandedIds.includes(folderId)) return;
+      setExpandedOverrides((current) => {
+        const explicit = current.get(folderId);
+        const isExpanded = explicit ?? (folderId === currentFolderId);
+        const next = new Map(current);
+        next.set(folderId, !isExpanded);
+        return next;
+      });
+    },
+    [currentFolderId, lockedExpandedIds],
+  );
 
   const focusRowInDom = useCallback((folderId: string | null | undefined): void => {
     if (typeof folderId !== 'string') return;
@@ -125,7 +139,7 @@ export function Sidebar({
       const row = rowById.get(folderId);
       if (row === undefined) return;
       const index = rows.findIndex((candidate) => candidate.folderId === folderId);
-      const locked = autoExpandedIds.includes(folderId);
+      const locked = lockedExpandedIds.includes(folderId);
       switch (event.key) {
         case 'Enter':
         case ' ':
@@ -172,7 +186,7 @@ export function Sidebar({
           break;
       }
     },
-    [autoExpandedIds, focusRowInDom, handleToggle, onSelectFolder, rowById, rows, snapshot],
+    [focusRowInDom, handleToggle, lockedExpandedIds, onSelectFolder, rowById, rows, snapshot],
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -194,7 +208,7 @@ export function Sidebar({
             hasChildren={row.hasChildren}
             expanded={row.expanded}
             current={row.current}
-            lockedOpen={autoExpandedIds.includes(row.folderId)}
+            lockedOpen={lockedExpandedIds.includes(row.folderId)}
             bookmarkCount={snapshot === null ? 0 : snapshot.descendantBookmarkCount(row.folderId)}
             tabStop={row.folderId === tabStopId}
             onSelect={onSelectFolder}

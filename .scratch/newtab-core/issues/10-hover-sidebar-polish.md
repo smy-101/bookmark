@@ -19,3 +19,5 @@ Spec: `.scratch/newtab-core/spec.md`（本票改写「界面结构」的视觉�
 ## Comments
 
 **2026-12-30 完成。** 改动集中在 `entrypoints/newtab/style.css`、`src/ui/sidebar.tsx`、`src/ui/sidebar-row.tsx`、`scripts/smoke/{run,fixture}.ts`。冒烟夹具实测 `snapshot.folders.size` 为 5（Edge 未返回空的移动设备书签根），底部概览按既有口径显示「共 13 条书签 · 5 个文件夹」。验证：`typecheck` / `lint`（零警告）/ `test`（140 项）/ `build` / `smoke`（174 项通过，0 失败）。详见 `IMPLEMENTATION.md` 的票 10 小节。
+
+**2026-12-30 后续修复（当前文件夹展开后无法收拢）。** 主人反馈点击左侧文件夹后有些文件夹展开就收不拢：票 10 把当前文件夹自身也归入 `lockedOpen` 静态箭头，点击文件夹行成为当前文件夹后其箭头不可点。现改为只把**严格祖先**保留为 `lockedOpen`（否则当前行会从树里消失），当前文件夹自身默认展开但箭头是可点的折叠按钮，可手动收起 / 再展开（收起后当前行仍保留）；手动展开 / 收起改为按文件夹记录覆盖（`expandedOverrides`），切换文件夹时严格祖先强制展开、当前文件夹默认展开。同步更新 spec / acceptance 第 3、69 条与票 04 冒烟断言（新增当前文件夹收起 / 再展开断言）。

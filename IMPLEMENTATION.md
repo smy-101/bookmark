@@ -74,3 +74,16 @@ npm run typecheck && npm run lint && npm test && npm run build && npm run smoke
 - **验证**：`npm run typecheck` 通过；`npm run lint` 零警告；`npm test`（13 个文件 **140 项**）通过；`npm run build` 通过；`npm run smoke` **174 项通过，0 失败**（含新增票 10 与版本断言修复）。截图复核：浅色 / 深色侧栏暖纸底与主区区分克制，计数 / 底部概览可读，网格与列表悬停仅柔墨浅底、无描边与下划线。
 - **口径说明**：夹具在 Edge 下 `snapshot.folders.size` 为 5（空的「移动设备书签」根未返回），底部概览按 spec 口径显示「共 13 条书签 · 5 个文件夹」。
 
+## 后续修复：当前文件夹展开后无法收拢
+
+**现象。** 点左侧文件夹行进入它（或它成为当前文件夹的祖先自动展开）后，展开箭头变成静态不可点，文件夹伸展开后收不拢；票 10 把当前文件夹自身也纳入了 `lockedOpen`。
+
+**原因与修法。** `src/ui/sidebar.tsx` 里 `autoExpandedIds` 同时包含当前文件夹与其严格祖先，并全部传给 `SidebarRow.lockedOpen`。改为：
+- `lockedExpandedIds` 只含**严格祖先**（`ancestors(current).slice(0, -1)`），继续渲染静态箭头、`←` / `→` 也跳过，保证当前行不会从树里消失；
+- 展开集合改由 `expandedOverrides`（`Map<string, boolean>`，手动展开 / 收起覆盖）与默认规则派生：严格祖先始终展开，当前文件夹默认展开（`expandedOverrides.get(current) !== false`），其余文件夹默认收起；
+- 当前文件夹的箭头是可点的折叠按钮：收起后当前行保留、`aria-expanded=false`，再点一次重新展开；键盘 `←` 收起 / `→` 展开同样生效；手动收起是用户的显式选择，切换文件夹再回来仍保持（与手动展开一致），重开新标签页恢复默认展开。
+
+**文档与冒烟。** spec「侧栏」、acceptance 第 3 / 69 条同步；`scripts/smoke/run.ts` 把当前文件夹「静态不可折叠」的断言改为「可点折叠按钮」，并新增收起 / 再展开断言（当前行保留、高亮不变、子文件夹行隐藏 / 复现）。
+
+**验证。** `npm run typecheck` 通过；`npm run lint` 零警告；`npm test`（13 个文件 140 项）通过；`npm run build` 通过；`npm run smoke` **175 项通过，0 失败**（较票 10 的 174 项新增当前文件夹收起 / 再展开断言）。
+

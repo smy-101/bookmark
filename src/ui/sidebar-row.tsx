@@ -8,7 +8,7 @@ export interface SidebarRowProps {
   readonly hasChildren: boolean;
   readonly expanded: boolean;
   readonly current: boolean;
-  /** 当前文件夹及其祖先：强制展开，不能折叠（否则当前行或其子文件夹会从侧栏消失）。 */
+  /** 当前文件夹的严格祖先：强制展开，不能折叠（否则当前行会从侧栏消失）；当前文件夹自身可手动折叠。 */
   readonly lockedOpen: boolean;
   /** 该文件夹的后代书签总数（含子文件夹），与主视图分组计数口径一致。 */
   readonly bookmarkCount: number;
