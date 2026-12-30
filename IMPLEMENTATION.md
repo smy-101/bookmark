@@ -60,3 +60,17 @@ npm run typecheck && npm run lint && npm test && npm run build && npm run smoke
 - 审查当时的截图（改版前）保留为 `.scratch/smoke/audit-chrome-*.png`，供对比。
 - 复跑审查驱动：`AUDIT_SET=rich,empty node .scratch/smoke/audit-tools/driver.mjs`（只读引用仓库的冒烟工具模块；结果 JSON 在 `/tmp/bm-ui-audit/`，截图写 `.scratch/smoke/`）。
 - 手动验收清单：`.scratch/newtab-core/acceptance.md`（第 1–63 条已按新界面改写，第 64–66 条是本票新增）。
+
+## 票 10：悬停改「柔墨浅底」+ 侧栏「暖纸底 / 计数 / 底部概览」
+
+对应票 `.scratch/newtab-core/issues/10-hover-sidebar-polish.md`；本轮提交：`（哈希见下条「docs: 实施记录补全本轮提交的哈希」）`。
+
+- **卡片悬停**：`entrypoints/newtab/style.css` 把可打开卡片的悬停从「1px 焦点色 inset 描边 + 标题下划线」改为网格 / 列表统一的柔墨浅底 `background: var(--bg-hover)`，删除 `box-shadow` 与 `text-decoration`；悬停时 `.card__icon` / `.card__generic` 图标底板改 `var(--bg-subtle-hover)`（`.card__avatar` 与 favicon 图片不变）；`.card__body` / `.card__icon` / `.card__generic` 的 `background-color` 加 120ms ease 过渡，`prefers-reduced-motion: reduce` 时关闭；不可打开卡片（`.card--disabled`）保持无悬停效果；`:focus-visible` 的 2px 焦点环未改。
+- **侧栏暖纸底**：`--bg-sidebar` 浅色 `#fafaf7`、深色 `#14161b`（对比度实测：浅色弱化墨 `#5f6672` 5.53 : 1、次墨 `#57606a` 6.11 : 1；深色弱化墨 `#9aa5b1` 7.23 : 1、次墨 `#b7c0ca` 9.83 : 1），右侧 1px 分界线保留；≤900px 抽屉仍用 `--bg-elevated`。
+- **侧栏行计数**：`SidebarRow` 新增原始类型 prop `bookmarkCount = snapshot.descendantBookmarkCount(folderId)`，最右侧 `.tree-row__count` 12px / `--fg-muted` / `tabular-nums` / `flex: 0 0 auto`（当前行用 `--fg-secondary` 且 `font-weight: 400`）；`sidebar.tsx` 只在 snapshot 非 null 时渲染行，骨架期没有计数。
+- **当前文件夹默认展开**：`sidebar.tsx` 的 `autoExpandedIds` 从 `ancestors(current).slice(0, -1)` 改为完整的 `ancestors(current)`（含当前文件夹自身），沿用 `lockedOpen` 静态箭头机制（当前文件夹和祖先一样不可手动折叠），离开后自动收回；roving tabindex / ↑↓ / → ← / Home End / Enter 行为未变。
+- **底部概览**：`.sidebar__footer` 在「快捷键与说明」按钮上方新增 `.sidebar__summary` 两行（「共 N 条书签 · M 个文件夹」与 `<kbd class="sidebar__kbd">/</kbd> 搜索书签」），只在 snapshot 非 null 时渲染；12px、`--fg-muted`，与帮助按钮同 8px 缩进；`kbd` 与 `.toolbar__search-key` 共用同一条圆角细边样式规则。
+- **冒烟**：`scripts/smoke/fixture.ts` 新增 `EXPECTED_BAR_SIDEBAR_ROWS`、`EXPECTED_SIDEBAR_ROW_COUNTS`、`EXPECTED_SIDEBAR_POLISH`，并把 `EXPECTED_TOOLS_SIDEBAR_ROWS` 改为含「前端」（当前文件夹自身展开）；`scripts/smoke/run.ts` 新增「票 10」一节（悬停底色 / 无描边 / 无下划线 / 不可打开卡片排除 / 列表一致、侧栏暖纸底浅深与抽屉底色、行计数与底部概览、骨架期不显示计数与概览）、按新默认展开调整票 04 / 09 的侧栏与树键盘断言；manifest 版本断言改为读 `package.json`（修掉 0.1.0 vs 0.2.0 的已知失败）。截图新增 `newtab-hover.png`、`newtab-hover-list.png`，并刷新 `newtab.png` / `newtab-dark.png` / `newtab-theme-dark.png` / `newtab-theme-light.png` 等。
+- **验证**：`npm run typecheck` 通过；`npm run lint` 零警告；`npm test`（13 个文件 **140 项**）通过；`npm run build` 通过；`npm run smoke` **174 项通过，0 失败**（含新增票 10 与版本断言修复）。截图复核：浅色 / 深色侧栏暖纸底与主区区分克制，计数 / 底部概览可读，网格与列表悬停仅柔墨浅底、无描边与下划线。
+- **口径说明**：夹具在 Edge 下 `snapshot.folders.size` 为 5（空的「移动设备书签」根未返回），底部概览按 spec 口径显示「共 13 条书签 · 5 个文件夹」。
+

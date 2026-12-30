@@ -224,7 +224,15 @@ export const EXPECTED_TOOLS_GROUPS: readonly ExpectedGroup[] = [
   { name: FIXTURE_FOLDER_NAMES.frontend, kind: 'folder', count: 2, chips: [] },
 ];
 
-/** 票 04 冒烟：进入芯片「前端」后侧栏应显示的行（祖先自动展开）。 */
+/** 票 04 / 10 冒烟：初始（当前文件夹「书签栏」）侧栏应显示的行：当前文件夹自身默认展开，直接子文件夹默认可见。 */
+export const EXPECTED_BAR_SIDEBAR_ROWS: readonly string[] = [
+  FIXTURE_FOLDER_NAMES.bar,
+  FIXTURE_FOLDER_NAMES.work,
+  FIXTURE_FOLDER_NAMES.tools,
+  FIXTURE_FOLDER_NAMES.other,
+];
+
+/** 票 04 / 10 冒烟：进入芯片「前端」后侧栏应显示的行（当前文件夹及其祖先自动展开）。 */
 export const EXPECTED_FRONTEND_SIDEBAR_ROWS: readonly string[] = [
   FIXTURE_FOLDER_NAMES.bar,
   FIXTURE_FOLDER_NAMES.work,
@@ -233,11 +241,12 @@ export const EXPECTED_FRONTEND_SIDEBAR_ROWS: readonly string[] = [
   FIXTURE_FOLDER_NAMES.other,
 ];
 
-/** 票 04 冒烟：进入「工具」后侧栏应显示的行（离开「前端」后它的子行收回）。 */
+/** 票 04 / 10 冒烟：进入「工具」后侧栏应显示的行（当前文件夹自身也自动展开，显示其子文件夹「前端」）。 */
 export const EXPECTED_TOOLS_SIDEBAR_ROWS: readonly string[] = [
   FIXTURE_FOLDER_NAMES.bar,
   FIXTURE_FOLDER_NAMES.work,
   FIXTURE_FOLDER_NAMES.tools,
+  FIXTURE_FOLDER_NAMES.frontend,
   FIXTURE_FOLDER_NAMES.other,
 ];
 
@@ -275,6 +284,28 @@ export const EXPECTED_SKELETON = {
   cards: 9,
   /** 侧栏骨架行数。 */
   sidebarRows: 4,
+} as const;
+
+/** 票 10 冒烟：侧栏行计数（夹具按后代书签总数）与底部概览。 */
+export const EXPECTED_SIDEBAR_ROW_COUNTS: readonly { readonly name: string; readonly count: number }[] = [
+  { name: FIXTURE_FOLDER_NAMES.bar, count: 11 },
+  { name: FIXTURE_FOLDER_NAMES.work, count: 3 },
+  { name: FIXTURE_FOLDER_NAMES.tools, count: 3 },
+  { name: FIXTURE_FOLDER_NAMES.frontend, count: 2 },
+  { name: FIXTURE_FOLDER_NAMES.other, count: 2 },
+];
+
+export const EXPECTED_SIDEBAR_POLISH = {
+  lightBg: 'rgb(250, 250, 247)',
+  darkBg: 'rgb(20, 22, 27)',
+  drawerBg: 'rgb(255, 255, 255)',
+  summaryText: '共 13 条书签 · 5 个文件夹',
+  hintKey: '/',
+  hintText: '搜索书签',
+  countFontSize: '12px',
+  mutedColor: 'rgb(95, 102, 114)',
+  currentCountColor: 'rgb(87, 96, 106)',
+  hoverBg: 'rgb(244, 244, 241)',
 } as const;
 
 /** 票 04 冒烟：「上次浏览的文件夹」在 localStorage 的键名（spec「偏好与首帧」）。 */

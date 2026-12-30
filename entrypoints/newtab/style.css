@@ -1,14 +1,14 @@
 /*
  * 素墨 · 安静工具（AUDIT.md 方向 A）：白底 / 暖灰次级面 / 墨色文字 / 一个焦点色（GitHub 蓝）。
  * 浅色 / 深色两套 CSS 变量（spec「偏好与首帧」「界面结构」）；根元素的 data-theme 由首帧脚本与 React 一起写。
- * 规则：正文用墨色，次要信息用次墨，标签用弱化墨；焦点色只出现在当前文件夹、选中行、焦点环、悬停描边与命中片段。
+ * 规则：正文用墨色，次要信息用次墨，标签用弱化墨；焦点色只出现在当前文件夹、选中行、焦点环与命中片段。
  */
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
   --bg: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-sidebar: #ffffff;
+  --bg-sidebar: #fafaf7;
   --bg-subtle: #f4f4f1;
   --bg-subtle-hover: #ebebe7;
   --bg-hover: #f4f4f1;
@@ -43,7 +43,7 @@
   color-scheme: dark;
   --bg: #0f1115;
   --bg-elevated: #16181d;
-  --bg-sidebar: #0f1115;
+  --bg-sidebar: #14161b;
   --bg-subtle: #1c1f25;
   --bg-subtle-hover: #252930;
   --bg-hover: #1c1f25;
@@ -295,9 +295,24 @@ body {
 }
 
 .tree-row__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 文件夹的后代书签总数：12px 弱化墨、不收缩、等宽数字。 */
+.tree-row__count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-row--current .tree-row__count {
+  color: var(--fg-secondary);
 }
 
 /* 侧栏底部：打开「快捷键与说明」的入口。 */
@@ -305,6 +320,27 @@ body {
   flex: 0 0 auto;
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
+}
+
+/* 底部概览：统计行与 `/` 小抄，12px 弱化墨，缩进对齐帮助按钮（8px）。 */
+.sidebar__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px 8px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+
+.sidebar__summary-line {
+  margin: 0;
+}
+
+.sidebar__hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .sidebar__help {
@@ -432,7 +468,8 @@ body {
   color: var(--fg-muted);
 }
 
-.toolbar__search-key {
+.toolbar__search-key,
+.sidebar__kbd {
   flex: 0 0 auto;
   padding: 1px 6px;
   border: 1px solid var(--border);
@@ -886,18 +923,20 @@ body {
   cursor: pointer;
 }
 
-/* 可打开卡片：平时没有边框；悬停 = 1px 焦点色描边 + 标题下划线（用 inset 描边，不挤动布局）。 */
+/* 可打开卡片：悬停 = 柔墨浅底（网格与列表一致），不描边、不给标题下划线；键盘焦点环另见 :focus-visible。 */
+.card__body,
+.card__icon,
+.card__generic {
+  transition: background-color 120ms ease;
+}
+
 .card:not(.card--disabled) .card__body:hover {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.card:not(.card--disabled) .card__body:hover .card__title {
-  text-decoration: underline;
-}
-
-.groups--list .card:not(.card--disabled) .card__body:hover {
   background: var(--bg-hover);
-  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* 悬停时图标底板再深一档；首字母色块（.card__avatar）与网站图标图片本身不变。 */
+.card:not(.card--disabled) .card__body:hover :is(.card__icon, .card__generic) {
+  background: var(--bg-subtle-hover);
 }
 
 .card__body:focus-visible {
@@ -1770,7 +1809,10 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
-  .group__toggle {
+  .group__toggle,
+  .card__body,
+  .card__icon,
+  .card__generic {
     transition: none;
   }
 

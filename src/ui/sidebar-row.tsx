@@ -8,8 +8,10 @@ export interface SidebarRowProps {
   readonly hasChildren: boolean;
   readonly expanded: boolean;
   readonly current: boolean;
-  /** 当前文件夹的祖先：强制展开，不能折叠（否则当前行会从侧栏消失）。 */
+  /** 当前文件夹及其祖先：强制展开，不能折叠（否则当前行或其子文件夹会从侧栏消失）。 */
   readonly lockedOpen: boolean;
+  /** 该文件夹的后代书签总数（含子文件夹），与主视图分组计数口径一致。 */
+  readonly bookmarkCount: number;
   /** 这一行是不是树里的 Tab 停靠点（roving tabindex：整棵树只有一个 Tab 停靠点）。 */
   readonly tabStop: boolean;
   readonly onSelect: (folderId: string) => void;
@@ -33,6 +35,7 @@ export const SidebarRow = memo(function SidebarRow({
   expanded,
   current,
   lockedOpen,
+  bookmarkCount,
   tabStop,
   onSelect,
   onToggle,
@@ -82,6 +85,7 @@ export const SidebarRow = memo(function SidebarRow({
       )}
       <FolderIcon className="tree-row__icon" />
       <span className="tree-row__name">{displayName}</span>
+      <span className="tree-row__count">{bookmarkCount}</span>
     </div>
   );
 });

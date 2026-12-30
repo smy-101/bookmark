@@ -26,7 +26,7 @@ interface SidebarProps {
 
 /**
  * 侧栏：每个根文件夹一棵树，点一行切换当前文件夹。
- * 展开集合只在内存：生效的展开集合 = 用户手动展开的集合 + 当前文件夹的祖先（自动展开、离开后自然收回）。
+ * 展开集合只在内存：生效的展开集合 = 用户手动展开的集合 + 当前文件夹及其祖先（自动展开、离开后自然收回）。
  * 键盘按 ARIA 树的做法：整棵树一个 Tab 停靠点（roving tabindex），↑↓ Home End 移动焦点，→ 展开 / 进子行，
  * ← 收起 / 回父行，Enter 或 Space 进入文件夹。
  * 宽屏时是左侧固定栏（可收起）；窄屏时是抽屉，打开后焦点落在当前文件夹行，Esc 关闭。
@@ -42,21 +42,18 @@ export function Sidebar({
   onOpenHelp,
 }: SidebarProps): JSX.Element {
   const [manualExpanded, setManualExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  // 当前文件夹的祖先（不含当前文件夹自己）：自动展开，离开后自然收回。
-  const autoAncestors = useMemo(() => {
+  // 当前文件夹及其祖先：自动展开，离开后自然收回（当前文件夹也展开，露出它的直接子文件夹）。
+  const autoExpandedIds = useMemo(() => {
     if (snapshot === null || currentFolderId === null) return [];
-    return snapshot
-      .ancestors(currentFolderId)
-      .slice(0, -1)
-      .map((folder) => folder.id);
+    return snapshot.ancestors(currentFolderId).map((folder) => folder.id);
   }, [snapshot, currentFolderId]);
 
   const expandedIds = useMemo(() => {
-    if (autoAncestors.length === 0) return manualExpanded;
+    if (autoExpandedIds.length === 0) return manualExpanded;
     const next = new Set(manualExpanded);
-    for (const id of autoAncestors) next.add(id);
+    for (const id of autoExpandedIds) next.add(id);
     return next;
-  }, [manualExpanded, autoAncestors]);
+  }, [manualExpanded, autoExpandedIds]);
 
   const tree = useMemo<readonly SidebarNode[]>(
     () => (snapshot === null ? [] : sidebarTree(snapshot, expandedIds, currentFolderId)),
@@ -128,7 +125,7 @@ export function Sidebar({
       const row = rowById.get(folderId);
       if (row === undefined) return;
       const index = rows.findIndex((candidate) => candidate.folderId === folderId);
-      const locked = autoAncestors.includes(folderId);
+      const locked = autoExpandedIds.includes(folderId);
       switch (event.key) {
         case 'Enter':
         case ' ':
@@ -175,7 +172,7 @@ export function Sidebar({
           break;
       }
     },
-    [autoAncestors, focusRowInDom, handleToggle, onSelectFolder, rowById, rows, snapshot],
+    [autoExpandedIds, focusRowInDom, handleToggle, onSelectFolder, rowById, rows, snapshot],
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -197,7 +194,8 @@ export function Sidebar({
             hasChildren={row.hasChildren}
             expanded={row.expanded}
             current={row.current}
-            lockedOpen={autoAncestors.includes(row.folderId)}
+            lockedOpen={autoExpandedIds.includes(row.folderId)}
+            bookmarkCount={snapshot === null ? 0 : snapshot.descendantBookmarkCount(row.folderId)}
             tabStop={row.folderId === tabStopId}
             onSelect={onSelectFolder}
             onToggle={handleToggle}
@@ -255,6 +253,16 @@ export function Sidebar({
         </div>
       )}
       <div className="sidebar__footer">
+        {snapshot === null ? null : (
+          <div className="sidebar__summary">
+            <p className="sidebar__summary-line">
+              共 {snapshot.allBookmarks().length} 条书签 · {snapshot.folders.size} 个文件夹
+            </p>
+            <p className="sidebar__summary-line sidebar__hint">
+              <kbd className="sidebar__kbd">/</kbd> 搜索书签
+            </p>
+          </div>
+        )}
         <button
           type="button"
           className="sidebar__help"

@@ -16,6 +16,7 @@ import {
   BOOKMARK_FIXTURE,
   EXPECTED_BAR_CARDS,
   EXPECTED_BAR_GROUPS,
+  EXPECTED_BAR_SIDEBAR_ROWS,
   EXPECTED_BAR_VIEW_CARDS,
   EXPECTED_EMPTY_FOLDER_TEXT,
   EXPECTED_FOLDER_DELETED_TOAST,
@@ -51,7 +52,9 @@ import {
   EXPECTED_SEARCH_RESULTS,
   EXPECTED_SEARCH_SHORTCUT_KEYS,
   EXPECTED_SEARCH_STATUS,
+  EXPECTED_SIDEBAR_POLISH,
   EXPECTED_SIDEBAR_ROOTS,
+  EXPECTED_SIDEBAR_ROW_COUNTS,
   EXPECTED_SIDEBAR_TOGGLE_LABELS,
   EXPECTED_THEME_CACHE_KEY,
   EXPECTED_THEME_MENU_LABEL,
@@ -84,7 +87,6 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const EXT_DIR = path.join(REPO_ROOT, '.output/chrome-mv3');
 const SHOTS_DIR = path.join(REPO_ROOT, '.scratch/smoke');
 
-const EXPECTED_VERSION = '0.1.0';
 const EXPECTED_PERMISSIONS = ['bookmarks', 'favicon', 'storage'];
 /** spec「技术栈与构建」约定的扩展页 CSP；按指令集合比较，不关心顺序。 */
 const EXPECTED_CSP_DIRECTIVES = [
@@ -237,10 +239,16 @@ async function assertManifestFile(checks: Checks): Promise<ManifestSignature> {
   const overrides = asRecord(manifest['chrome_url_overrides']);
   const icons = asRecord(manifest['icons']);
   const presentForbidden = FORBIDDEN_MANIFEST_KEYS.filter((key) => key in manifest);
+  const packageJson: unknown = JSON.parse(await readFile(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  const expectedVersion = asString(asRecord(packageJson)?.['version']) ?? '';
 
   checks.add('manifest_version 为 3', manifest['manifest_version'] === 3, String(manifest['manifest_version']));
   checks.add(`名称为「${EXPECTED_PAGE_TITLE}」`, manifest['name'] === EXPECTED_PAGE_TITLE, String(manifest['name']));
-  checks.add(`版本为 ${EXPECTED_VERSION}`, manifest['version'] === EXPECTED_VERSION, String(manifest['version']));
+  checks.add(
+    `版本与 package.json 一致（${expectedVersion}）`,
+    expectedVersion !== '' && manifest['version'] === expectedVersion,
+    String(manifest['version']),
+  );
   checks.add('描述是简体中文', hasCjk(description), description);
   checks.add(
     '权限恰好是 bookmarks / favicon / storage',
@@ -711,6 +719,7 @@ async function driveNewtab(
   await assertSkeletonLayout(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
   await assertSidebarNavigation(cdp, sessionId, checks);
+  await assertHoverAndSidebarPolish(cdp, sessionId, checks);
   await assertPinyinSearch(cdp, sessionId, checks, pinyinChunks, collector.events);
   await assertSearchPanel(cdp, sessionId, targetId, checks);
   await assertSearchPolish(cdp, sessionId, checks);
@@ -1082,6 +1091,8 @@ const SKELETON_EXPRESSION = `(() => {
     card: rect(skeleton.querySelector('.skeleton__card')),
     sidebarRows: document.querySelectorAll('.sidebar__skeleton .skeleton__row').length,
     row: rect(document.querySelector('.sidebar__skeleton .skeleton__row')),
+    rowCounts: document.querySelectorAll('.tree-row__count').length,
+    summary: document.querySelector('.sidebar__summary') !== null,
     h1: document.querySelector('h1')?.textContent ?? null,
   };
 })()`;
@@ -1141,6 +1152,11 @@ async function assertSkeletonLayout(cdp: CdpClient, sessionId: string, checks: C
   );
   const near = (a: unknown, b: unknown): boolean => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1;
   checks.add(
+    '读取中侧栏不显示行计数与底部概览（快照为 null 时不闪 0）',
+    probe?.['rowCounts'] === 0 && probe?.['summary'] === false,
+    JSON.stringify({ rowCounts: probe?.['rowCounts'], summary: probe?.['summary'] }),
+  );
+  checks.add(
     '骨架与真实布局同形：占位卡片的宽度与高度、占位行的高度都与加载完成后一致',
     near(skeletonCard?.['w'], realCard?.['w']) &&
       near(skeletonCard?.['h'], realCard?.['h']) &&
@@ -1160,6 +1176,7 @@ interface SidebarRowProbe {
   readonly current: boolean;
   readonly expanded: string | null;
   readonly hasToggle: boolean;
+  readonly hasStaticToggle: boolean;
   readonly inTreeView: boolean;
 }
 
@@ -1223,6 +1240,7 @@ const SIDEBAR_EXPRESSION = `(() => {
         current: row.getAttribute('aria-current') === 'true',
         expanded: row.getAttribute('aria-expanded'),
         hasToggle: row.querySelector('button.tree-row__toggle') !== null,
+        hasStaticToggle: row.querySelector('.tree-row__toggle--static') !== null,
         inTreeView: treeRect !== null && rect.top >= treeRect.top - 1 && rect.bottom <= treeRect.bottom + 1,
       };
     }),
@@ -1300,6 +1318,7 @@ function asSidebarProbe(value: unknown): SidebarProbe | undefined {
           current: item['current'] === true,
           expanded: asString(item['expanded']) ?? null,
           hasToggle: item['hasToggle'] === true,
+          hasStaticToggle: item['hasStaticToggle'] === true,
           inTreeView: item['inTreeView'] === true,
         },
       ];
@@ -1572,13 +1591,18 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   const barRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === FIXTURE_FOLDER_NAMES.bar);
   const otherRow = (initialSidebar.probe?.rows ?? []).find((row) => row.name === FIXTURE_FOLDER_NAMES.other);
   checks.add(
-    '当前文件夹「书签栏」在侧栏高亮（aria-current）、有展开箭头并滚动到可见',
-    barRow?.current === true && barRow.inTreeView && barRow.hasToggle,
+    '当前文件夹「书签栏」在侧栏高亮（aria-current）、箭头是静态展开状态（lockedOpen、不可手动折叠）并滚动到可见',
+    barRow?.current === true && barRow.inTreeView && barRow.expanded === 'true' && barRow.hasStaticToggle && !barRow.hasToggle,
     JSON.stringify(barRow),
   );
   checks.add(
+    '当前文件夹「书签栏」自身默认展开，直接子文件夹「工作」「工具」默认可见',
+    JSON.stringify(sidebarNames(initialSidebar.probe)) === JSON.stringify(EXPECTED_BAR_SIDEBAR_ROWS),
+    JSON.stringify(sidebarNames(initialSidebar.probe)),
+  );
+  checks.add(
     '没有子文件夹的「其他书签」行不显示展开箭头',
-    otherRow !== undefined && !otherRow.hasToggle,
+    otherRow !== undefined && !otherRow.hasToggle && !otherRow.hasStaticToggle,
     JSON.stringify(otherRow),
   );
 
@@ -1723,7 +1747,7 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
     2_000,
   );
   checks.add(
-    '离开「前端」后自动展开收回（侧栏不再显示「前端」行）',
+    '进入「工具」后当前文件夹自身自动展开，显示其直接子文件夹行「前端」',
     toolsSidebar.ok,
     JSON.stringify(sidebarNames(toolsSidebar.probe)),
   );
@@ -1731,6 +1755,17 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.bar));
   const backH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
   checks.add('点面包屑「书签栏」回到书签栏', backH1.ok, String(backH1.value));
+  const backSidebar = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => JSON.stringify(sidebarNames(probe)) === JSON.stringify(EXPECTED_BAR_SIDEBAR_ROWS),
+    2_000,
+  );
+  checks.add(
+    '离开「工具」后自动展开收回（侧栏不再显示「前端」行）',
+    backSidebar.ok,
+    JSON.stringify(sidebarNames(backSidebar.probe)),
+  );
   await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
 
   const otherClicked = await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.other));
@@ -1770,19 +1805,37 @@ async function assertSidebarNavigation(cdp: CdpClient, sessionId: string, checks
   await clickExpression(cdp, sessionId, sidebarRowExpression(FIXTURE_FOLDER_NAMES.bar));
   const barH1 = await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
   await waitForGroups(cdp, sessionId, (value) => groupsMatch(value, EXPECTED_BAR_GROUPS), 2_000);
-  const expandClicked = await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.bar));
   const expandedSidebar = await waitForSidebar(
     cdp,
     sessionId,
-    (probe) =>
-      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.work) &&
-      probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.tools),
+    (probe) => JSON.stringify(sidebarNames(probe)) === JSON.stringify(EXPECTED_BAR_SIDEBAR_ROWS),
     2_000,
   );
   checks.add(
-    '点侧栏行的展开箭头展开书签栏，显示子文件夹行「工作」「工具」',
-    barH1.ok && expandClicked && expandedSidebar.ok,
+    '点侧栏行「书签栏」成为当前文件夹后，它自身自动展开显示子文件夹行「工作」「工具」（当前文件夹箭头静态不可折叠）',
+    barH1.ok &&
+      expandedSidebar.ok &&
+      expandedSidebar.probe?.rows.find((row) => row.name === FIXTURE_FOLDER_NAMES.bar)?.hasStaticToggle === true,
     JSON.stringify(sidebarNames(expandedSidebar.probe)),
+  );
+  const expandClicked = await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.tools));
+  const toolsExpandedByClick = await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.frontend),
+    1_500,
+  );
+  checks.add(
+    '点侧栏行「工具」的展开箭头展开它，显示子文件夹行「前端」',
+    expandClicked && toolsExpandedByClick.ok,
+    JSON.stringify(sidebarNames(toolsExpandedByClick.probe)),
+  );
+  await clickExpression(cdp, sessionId, sidebarRowToggleExpression(FIXTURE_FOLDER_NAMES.tools));
+  await waitForSidebar(
+    cdp,
+    sessionId,
+    (probe) => !probe.rows.some((row) => row.name === FIXTURE_FOLDER_NAMES.frontend),
+    1_500,
   );
   const focusToolsToggle = await evaluate<boolean>(
     cdp,
@@ -2036,6 +2089,269 @@ async function assertGridLayout(cdp: CdpClient, sessionId: string, checks: Check
     'Emulation.setDeviceMetricsOverride',
     { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false },
     sessionId,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 票 10：卡片悬停柔墨浅底 + 侧栏暖纸底 / 行计数 / 底部概览
+// ---------------------------------------------------------------------------
+
+const SIDEBAR_POLISH_EXPRESSION = `(() => {
+  const sidebar = document.querySelector('aside.sidebar');
+  const sidebarStyle = sidebar ? getComputedStyle(sidebar) : null;
+  const rows = Array.from(document.querySelectorAll('[role="treeitem"]')).map((row) => {
+    const count = row.querySelector('.tree-row__count');
+    const countStyle = count ? getComputedStyle(count) : null;
+    return {
+      name: row.querySelector('.tree-row__name')?.textContent ?? '',
+      current: row.getAttribute('aria-current') === 'true',
+      count: count?.textContent ?? null,
+      fontSize: countStyle?.fontSize ?? '',
+      color: countStyle?.color ?? '',
+      variant: countStyle?.fontVariantNumeric ?? '',
+      flexShrink: countStyle?.flexShrink ?? '',
+    };
+  });
+  const summary = document.querySelector('.sidebar__summary');
+  const lines = Array.from(document.querySelectorAll('.sidebar__summary-line')).map((line) => line.textContent?.trim() ?? '');
+  const summaryStyle = summary ? getComputedStyle(summary) : null;
+  const hint = document.querySelector('.sidebar__hint');
+  return {
+    background: sidebarStyle?.backgroundColor ?? '',
+    borderRightWidth: sidebarStyle?.borderRightWidth ?? '',
+    rows,
+    summaryText: lines[0] ?? '',
+    hintText: lines[1] ?? '',
+    hintKey: hint?.querySelector('.sidebar__kbd')?.textContent ?? '',
+    summaryFontSize: summaryStyle?.fontSize ?? '',
+    summaryColor: summaryStyle?.color ?? '',
+    hasSummary: summary !== null,
+  };
+})()`;
+
+interface SidebarCountProbe {
+  readonly name: string;
+  readonly current: boolean;
+  readonly count: string | null;
+  readonly fontSize: string;
+  readonly color: string;
+  readonly variant: string;
+  readonly flexShrink: string;
+}
+
+interface SidebarPolishProbe {
+  readonly background: string;
+  readonly borderRightWidth: string;
+  readonly rows: readonly SidebarCountProbe[];
+  readonly summaryText: string;
+  readonly hintText: string;
+  readonly hintKey: string;
+  readonly summaryFontSize: string;
+  readonly summaryColor: string;
+  readonly hasSummary: boolean;
+}
+
+function asSidebarPolish(value: unknown): SidebarPolishProbe | undefined {
+  const record = asRecord(value);
+  if (record === undefined) return undefined;
+  const rows = asArray(record['rows']).flatMap((row) => {
+    const item = asRecord(row);
+    if (item === undefined) return [];
+    return [
+      {
+        name: asString(item['name']) ?? '',
+        current: item['current'] === true,
+        count: asString(item['count']) ?? null,
+        fontSize: asString(item['fontSize']) ?? '',
+        color: asString(item['color']) ?? '',
+        variant: asString(item['variant']) ?? '',
+        flexShrink: asString(item['flexShrink']) ?? '',
+      },
+    ];
+  });
+  return {
+    background: asString(record['background']) ?? '',
+    borderRightWidth: asString(record['borderRightWidth']) ?? '',
+    rows,
+    summaryText: asString(record['summaryText']) ?? '',
+    hintText: asString(record['hintText']) ?? '',
+    hintKey: asString(record['hintKey']) ?? '',
+    summaryFontSize: asString(record['summaryFontSize']) ?? '',
+    summaryColor: asString(record['summaryColor']) ?? '',
+    hasSummary: record['hasSummary'] === true,
+  };
+}
+
+const cardStyleExpression = (selector: string): string => `(() => {
+  const body = document.querySelector(${JSON.stringify(selector)});
+  if (!body) return null;
+  const card = body.closest('li');
+  const title = body.querySelector('.card__title');
+  const icon = body.querySelector('.card__avatar, .card__icon, .card__generic');
+  const bodyStyle = getComputedStyle(body);
+  return {
+    title: title?.textContent ?? '',
+    background: bodyStyle.backgroundColor,
+    boxShadow: bodyStyle.boxShadow,
+    titleDecoration: title ? getComputedStyle(title).textDecorationLine : '',
+    iconBackground: icon ? getComputedStyle(icon).backgroundColor : '',
+    disabled: card?.classList.contains('card--disabled') === true,
+  };
+})()`;
+
+/** 把真实鼠标移到元素中心（触发 :hover），等过渡结束。 */
+async function hoverElement(cdp: CdpClient, sessionId: string, elementExpression: string): Promise<boolean> {
+  const center = asRecord(
+    await evaluate<unknown>(
+      cdp,
+      sessionId,
+      `(() => {
+        const el = ${elementExpression};
+        if (!el) return null;
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const rect = el.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      })()`,
+    ),
+  );
+  const x = center?.['x'];
+  const y = center?.['y'];
+  if (typeof x !== 'number' || typeof y !== 'number') return false;
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+  await sleep(220);
+  return true;
+}
+
+async function moveMouseAway(cdp: CdpClient, sessionId: string): Promise<void> {
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 }, sessionId);
+  await sleep(200);
+}
+
+async function assertHoverAndSidebarPolish(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 10 悬停柔墨浅底与侧栏暖纸底 / 计数 / 底部概览]');
+  await moveMouseAway(cdp, sessionId);
+
+  const polish = asSidebarPolish(await evaluate<unknown>(cdp, sessionId, SIDEBAR_POLISH_EXPRESSION));
+  checks.add(
+    `侧栏是暖纸底（${EXPECTED_SIDEBAR_POLISH.lightBg}，与主区白底有克制区分），保留 1px 右分界线`,
+    polish?.background === EXPECTED_SIDEBAR_POLISH.lightBg && polish.borderRightWidth === '1px',
+    JSON.stringify({ background: polish?.background, borderRightWidth: polish?.borderRightWidth }),
+  );
+
+  const expectedCounts = EXPECTED_SIDEBAR_ROW_COUNTS.map((row) => ({ name: row.name, count: String(row.count) }));
+  const actualCounts = (polish?.rows ?? []).map((row) => ({ name: row.name, count: row.count ?? '' }));
+  checks.add(
+    '侧栏每行最右侧显示该文件夹的后代书签总数（含子文件夹，与主视图分组计数口径一致）',
+    JSON.stringify(actualCounts) === JSON.stringify(expectedCounts),
+    JSON.stringify(actualCounts),
+  );
+  checks.add(
+    '侧栏行计数是 12px / 弱化墨 / tabular-nums / 不收缩；当前行计数用次墨且不加粗',
+    (polish?.rows.length ?? 0) > 0 &&
+      polish !== undefined &&
+      polish.rows.every(
+        (row) =>
+          row.fontSize === EXPECTED_SIDEBAR_POLISH.countFontSize &&
+          row.variant === 'tabular-nums' &&
+          row.flexShrink === '0' &&
+          row.color === (row.current ? EXPECTED_SIDEBAR_POLISH.currentCountColor : EXPECTED_SIDEBAR_POLISH.mutedColor),
+      ),
+    JSON.stringify(polish?.rows),
+  );
+  checks.add(
+    `侧栏底部概览：统计行「${EXPECTED_SIDEBAR_POLISH.summaryText}」+ 小抄行「${EXPECTED_SIDEBAR_POLISH.hintKey} 搜索书签」，12px 弱化墨`,
+    polish?.hasSummary === true &&
+      polish.summaryText === EXPECTED_SIDEBAR_POLISH.summaryText &&
+      polish.hintKey === EXPECTED_SIDEBAR_POLISH.hintKey &&
+      polish.hintText.includes(EXPECTED_SIDEBAR_POLISH.hintText) &&
+      polish.summaryFontSize === '12px' &&
+      polish.summaryColor === EXPECTED_SIDEBAR_POLISH.mutedColor,
+    JSON.stringify({
+      summaryText: polish?.summaryText,
+      hintText: polish?.hintText,
+      hintKey: polish?.hintKey,
+      fontSize: polish?.summaryFontSize,
+      color: polish?.summaryColor,
+    }),
+  );
+
+  // 网格视图：可打开卡片悬停 = 柔墨浅底，无描边 / 下划线，首字母色块不变。
+  const gridBefore = asRecord(await evaluate<unknown>(cdp, sessionId, cardStyleExpression('.group[data-kind="direct"] a.card__body')));
+  const gridHovered = await hoverElement(cdp, sessionId, `document.querySelector('.group[data-kind="direct"] a.card__body')`);
+  const gridAfter = asRecord(await evaluate<unknown>(cdp, sessionId, cardStyleExpression('.group[data-kind="direct"] a.card__body')));
+  if (gridHovered) await screenshot(cdp, sessionId, 'newtab-hover.png');
+  checks.add(
+    '网格视图卡片悬停是柔墨浅底（--bg-hover），没有 inset 蓝色 box-shadow，标题没有下划线；首字母色块颜色不变',
+    gridHovered &&
+      gridAfter !== undefined &&
+      gridAfter['background'] === EXPECTED_SIDEBAR_POLISH.hoverBg &&
+      gridAfter['boxShadow'] === 'none' &&
+      gridAfter['titleDecoration'] === 'none' &&
+      gridAfter['iconBackground'] === gridBefore?.['iconBackground'],
+    JSON.stringify({ before: gridBefore, after: gridAfter }),
+  );
+
+  // 不可打开卡片：悬停没有任何效果（保持现有排除），通用图标也不变。
+  await moveMouseAway(cdp, sessionId);
+  const disabledBefore = asRecord(await evaluate<unknown>(cdp, sessionId, cardStyleExpression('.group[data-kind="direct"] li.card--disabled .card__body')));
+  const disabledHovered = await hoverElement(cdp, sessionId, `document.querySelector('.group[data-kind="direct"] li.card--disabled .card__body')`);
+  const disabledAfter = asRecord(await evaluate<unknown>(cdp, sessionId, cardStyleExpression('.group[data-kind="direct"] li.card--disabled .card__body')));
+  checks.add(
+    '不可打开卡片悬停没有底色、描边或标题下划线（保持现有排除）',
+    disabledHovered &&
+      disabledAfter !== undefined &&
+      disabledAfter['background'] === 'rgba(0, 0, 0, 0)' &&
+      disabledAfter['boxShadow'] === 'none' &&
+      disabledAfter['titleDecoration'] === 'none' &&
+      disabledAfter['iconBackground'] === disabledBefore?.['iconBackground'],
+    JSON.stringify({ before: disabledBefore, after: disabledAfter }),
+  );
+
+  // 列表视图：同样柔墨浅底，无描边、无下划线。
+  await moveMouseAway(cdp, sessionId);
+  const listClicked = await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.toolbar__view-option[data-view="${EXPECTED_VIEW_VALUES.list}"]') ?? null`,
+  );
+  const listReady = await waitForExpression<boolean>(
+    cdp,
+    sessionId,
+    `document.querySelector('.groups')?.classList.contains('groups--list') === true`,
+    (value) => value === true,
+    1_500,
+  );
+  await moveMouseAway(cdp, sessionId);
+  const listBefore = asRecord(await evaluate<unknown>(cdp, sessionId, cardStyleExpression('.group[data-kind="direct"] a.card__body')));
+  const listHovered = await hoverElement(cdp, sessionId, `document.querySelector('.group[data-kind="direct"] a.card__body')`);
+  const listAfter = asRecord(await evaluate<unknown>(cdp, sessionId, cardStyleExpression('.group[data-kind="direct"] a.card__body')));
+  if (listHovered) await screenshot(cdp, sessionId, 'newtab-hover-list.png');
+  checks.add(
+    '列表视图卡片悬停同样是柔墨浅底，无描边、标题无下划线（与网格一致）',
+    listClicked &&
+      listReady.ok &&
+      listHovered &&
+      listAfter !== undefined &&
+      listAfter['background'] === EXPECTED_SIDEBAR_POLISH.hoverBg &&
+      listAfter['boxShadow'] === 'none' &&
+      listAfter['titleDecoration'] === 'none' &&
+      listAfter['iconBackground'] === listBefore?.['iconBackground'],
+    JSON.stringify({ before: listBefore, after: listAfter }),
+  );
+
+  // 还原网格视图与鼠标位置，不影响后续断言。
+  await moveMouseAway(cdp, sessionId);
+  await clickExpression(
+    cdp,
+    sessionId,
+    `document.querySelector('.toolbar__view-option[data-view="${EXPECTED_VIEW_VALUES.grid}"]') ?? null`,
+  );
+  await waitForExpression<boolean>(
+    cdp,
+    sessionId,
+    `document.querySelector('.groups')?.classList.contains('groups--grid') === true`,
+    (value) => value === true,
+    1_500,
   );
 }
 
@@ -2927,6 +3243,10 @@ const THEME_PROBE_EXPRESSION = `(() => {
     computedColorScheme: rootStyle.colorScheme ?? '',
     bodyBackground: bodyStyle.backgroundColor ?? '',
     bodyColor: bodyStyle.color ?? '',
+    sidebarBackground: (() => {
+      const sidebar = document.querySelector('aside.sidebar');
+      return sidebar ? getComputedStyle(sidebar).backgroundColor : '';
+    })(),
     bgVariable: rootStyle.getPropertyValue('--bg').trim(),
     fgVariable: rootStyle.getPropertyValue('--fg').trim(),
   };
@@ -2938,6 +3258,7 @@ interface ThemeProbe {
   readonly computedColorScheme: string;
   readonly bodyBackground: string;
   readonly bodyColor: string;
+  readonly sidebarBackground: string;
   readonly bgVariable: string;
   readonly fgVariable: string;
 }
@@ -2951,6 +3272,7 @@ function asThemeProbe(value: unknown): ThemeProbe | undefined {
     computedColorScheme: asString(record['computedColorScheme']) ?? '',
     bodyBackground: asString(record['bodyBackground']) ?? '',
     bodyColor: asString(record['bodyColor']) ?? '',
+    sidebarBackground: asString(record['sidebarBackground']) ?? '',
     bgVariable: asString(record['bgVariable']) ?? '',
     fgVariable: asString(record['fgVariable']) ?? '',
   };
@@ -3226,14 +3548,18 @@ async function assertThemeViewPreferences(cdp: CdpClient, sessionId: string, che
   );
   const lightSystem = await waitForTheme(cdp, sessionId, EXPECTED_THEME_VALUES.light);
   checks.add(
-    'Emulation.setEmulatedMedia 浅色下根元素 data-theme="light"，color-scheme 同步为 light；深浅两套变量颜色不同',
+    'Emulation.setEmulatedMedia 浅色下根元素 data-theme="light"，color-scheme 同步为 light；深浅两套变量颜色不同；侧栏暖纸底深浅分别为 #fafaf7 / #14161b（与主区底色略区分）',
     lightSystem.ok &&
       darkSystem.probe !== undefined &&
       lightSystem.probe !== undefined &&
       darkSystem.probe.bodyBackground !== lightSystem.probe.bodyBackground &&
       darkSystem.probe.bodyColor !== lightSystem.probe.bodyColor &&
       darkSystem.probe.bgVariable !== lightSystem.probe.bgVariable &&
-      darkSystem.probe.fgVariable !== lightSystem.probe.fgVariable,
+      darkSystem.probe.fgVariable !== lightSystem.probe.fgVariable &&
+      lightSystem.probe.sidebarBackground === EXPECTED_SIDEBAR_POLISH.lightBg &&
+      darkSystem.probe.sidebarBackground === EXPECTED_SIDEBAR_POLISH.darkBg &&
+      lightSystem.probe.sidebarBackground !== lightSystem.probe.bodyBackground &&
+      darkSystem.probe.sidebarBackground !== darkSystem.probe.bodyBackground,
     JSON.stringify({ dark: darkSystem.probe, light: lightSystem.probe }),
   );
   await screenshot(cdp, sessionId, 'newtab-theme-light.png');
@@ -4185,34 +4511,25 @@ async function assertNavigationA11y(cdp: CdpClient, sessionId: string, checks: C
   await evaluate(cdp, sessionId, `const m = document.querySelector('main#main-content'); m?.blur(); null`);
   const initialTree = await readA11yTree(cdp, sessionId);
   checks.add(
-    '侧栏树整棵树只有一个 Tab 停靠点（roving tabindex，没有正 tabindex），默认停在当前文件夹行；折叠时没有 group',
+    '侧栏树整棵树只有一个 Tab 停靠点（roving tabindex，没有正 tabindex），默认停在当前文件夹行；当前文件夹自身展开，子行都在 role="group" 里',
     JSON.stringify(initialTree['tabStops']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]) &&
       initialTree['positiveTabIndex'] === 0 &&
-      JSON.stringify(initialTree['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
+      JSON.stringify(initialTree['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]) &&
+      JSON.stringify(initialTree['names']) === JSON.stringify(EXPECTED_BAR_SIDEBAR_ROWS) &&
+      typeof initialTree['groups'] === 'number' &&
+      (initialTree['groups'] as number) >= 1 &&
+      asStringArray(initialTree['groupChildRoles']).every((roles) => roles.split(',').every((role) => role === 'treeitem')),
     JSON.stringify(initialTree),
   );
   await focusTreeRow(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar);
   await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-  const expandedByArrow = await waitForExpression<unknown>(
-    cdp,
-    sessionId,
-    A11Y_TREE_EXPRESSION,
-    (value) => asStringArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.work),
-    1_500,
-  );
-  const expandedProbe = asRecord(expandedByArrow.value);
+  const intoChild = await readA11yTree(cdp, sessionId);
   checks.add(
-    '在收起的文件夹行按 → 展开它：子行渲染在 role="group" 里，group 的子元素都是 treeitem，Tab 停靠点仍只有一个',
-    expandedByArrow.ok &&
-      typeof expandedProbe?.['groups'] === 'number' &&
-      (expandedProbe['groups'] as number) >= 1 &&
-      asStringArray(expandedProbe['groupChildRoles']).every((roles) => roles.split(',').every((role) => role === 'treeitem')) &&
-      JSON.stringify(expandedProbe['tabStops']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
-    JSON.stringify(expandedProbe),
+    '已展开的当前文件夹行按 → 把焦点移到第一个子行（工作），不会切换当前文件夹',
+    intoChild['activeName'] === FIXTURE_FOLDER_NAMES.work &&
+      JSON.stringify(intoChild['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
+    JSON.stringify({ active: intoChild['activeName'], current: intoChild['current'] }),
   );
-  await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-  const afterRight = await readA11yTree(cdp, sessionId);
-  checks.add('已展开的文件夹行按 → 把焦点移到第一个子行（工作），不会切换当前文件夹', afterRight['activeName'] === FIXTURE_FOLDER_NAMES.work && JSON.stringify(afterRight['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]), JSON.stringify({ active: afterRight['activeName'], current: afterRight['current'] }));
   await pressKey(cdp, sessionId, { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
   const atTools = await readA11yTree(cdp, sessionId);
   await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
@@ -4220,11 +4537,27 @@ async function assertNavigationA11y(cdp: CdpClient, sessionId: string, checks: C
     cdp,
     sessionId,
     A11Y_TREE_EXPRESSION,
-    (value) => asArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.frontend),
+    (value) => asStringArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.frontend),
     1_500,
   );
-  await pressKey(cdp, sessionId, { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  const expandedProbe = asRecord(toolsExpanded.value);
+  checks.add(
+    '在收起的文件夹行（工具）按 → 展开它：子行渲染在 role="group" 里（子元素只有 treeitem 或嵌套 group），整棵树 Tab 停靠点仍只有一个（跟着焦点到工具）',
+    toolsExpanded.ok &&
+      typeof expandedProbe?.['groups'] === 'number' &&
+      (expandedProbe['groups'] as number) >= 1 &&
+      asStringArray(expandedProbe['groupChildRoles']).every((roles) =>
+        roles.split(',').every((role) => role === 'treeitem' || role === 'group'),
+      ) &&
+      JSON.stringify(expandedProbe['tabStops']) === JSON.stringify([FIXTURE_FOLDER_NAMES.tools]),
+    JSON.stringify(expandedProbe),
+  );
+  await pressKey(cdp, sessionId, { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
   const atFrontend = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  const atOtherFromFrontend = await readA11yTree(cdp, sessionId);
+  await pressKey(cdp, sessionId, { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+  const backAtFrontend = await readA11yTree(cdp, sessionId);
   await pressKey(cdp, sessionId, { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
   const backAtTools = await readA11yTree(cdp, sessionId);
   await pressKey(cdp, sessionId, { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
@@ -4232,21 +4565,32 @@ async function assertNavigationA11y(cdp: CdpClient, sessionId: string, checks: C
     cdp,
     sessionId,
     A11Y_TREE_EXPRESSION,
-    (value) => asArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.frontend) === false,
+    (value) => asStringArray(asRecord(value)?.['names']).includes(FIXTURE_FOLDER_NAMES.frontend) === false,
     1_500,
   );
   await pressKey(cdp, sessionId, { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
   const backAtBar = await readA11yTree(cdp, sessionId);
   checks.add(
-    '↑↓ 在可见行之间移动焦点；→ 展开折叠的分组（工具）、← 收起已展开的分组，再按 ← 回到父行（书签栏）；全程不改当前文件夹',
+    '↑↓ 在可见行之间移动焦点；→ 展开折叠的分组（工具）并进入子行（前端），← 收起已展开的分组，再按 ← 回到父行（书签栏）；全程不改当前文件夹',
     atTools['activeName'] === FIXTURE_FOLDER_NAMES.tools &&
       toolsExpanded.ok &&
       atFrontend['activeName'] === FIXTURE_FOLDER_NAMES.frontend &&
+      atOtherFromFrontend['activeName'] === FIXTURE_FOLDER_NAMES.other &&
+      backAtFrontend['activeName'] === FIXTURE_FOLDER_NAMES.frontend &&
       backAtTools['activeName'] === FIXTURE_FOLDER_NAMES.tools &&
       toolsCollapsed.ok &&
       backAtBar['activeName'] === FIXTURE_FOLDER_NAMES.bar &&
       JSON.stringify(backAtBar['current']) === JSON.stringify([FIXTURE_FOLDER_NAMES.bar]),
-    JSON.stringify({ atTools: atTools['activeName'], toolsExpanded: toolsExpanded.ok, atFrontend: atFrontend['activeName'], backAtTools: backAtTools['activeName'], toolsCollapsed: toolsCollapsed.ok, backAtBar: backAtBar['activeName'] }),
+    JSON.stringify({
+      atTools: atTools['activeName'],
+      toolsExpanded: toolsExpanded.ok,
+      atFrontend: atFrontend['activeName'],
+      atOther: atOtherFromFrontend['activeName'],
+      backAtFrontend: backAtFrontend['activeName'],
+      backAtTools: backAtTools['activeName'],
+      toolsCollapsed: toolsCollapsed.ok,
+      backAtBar: backAtBar['activeName'],
+    }),
   );
   await pressKey(cdp, sessionId, { key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
   const atEnd = await readA11yTree(cdp, sessionId);
@@ -4271,10 +4615,7 @@ async function assertNavigationA11y(cdp: CdpClient, sessionId: string, checks: C
   );
   await clickExpression(cdp, sessionId, breadcrumbLinkExpression(FIXTURE_FOLDER_NAMES.bar));
   await waitForH1(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar, 1_500);
-  // 把树收回初始形态（书签栏单元格手动展开过，折叠它；工具已折叠）
-  await focusTreeRow(cdp, sessionId, FIXTURE_FOLDER_NAMES.bar);
-  await pressKey(cdp, sessionId, { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
-  await sleep(150);
+  // 已经回到当前文件夹「书签栏」：它自身自动展开，工具已折叠，树回到初始形态。
 
   // 3) 帮助对话框：初始焦点在正文（可滚动）、Tab 循环、矮窗口 PageDown 能滚
   await setSmokeViewport(cdp, sessionId, VIEWPORT.width, 460);
@@ -4376,6 +4717,7 @@ const RESPONSIVE_PROBE_EXPRESSION = `(() => {
     role: sidebar?.getAttribute('role') ?? '',
     sidebarWidth: rect ? Math.round(rect.width) : 0,
     sidebarLeft: rect ? Math.round(rect.left) : 0,
+    background: sidebar ? getComputedStyle(sidebar).backgroundColor : '',
     mainInert: main?.hasAttribute('inert') === true,
     scrim: document.querySelector('.drawer-scrim') !== null,
     label: toggle?.getAttribute('aria-label') ?? '',
@@ -4410,7 +4752,8 @@ async function assertResponsiveLayout(cdp: CdpClient, sessionId: string, checks:
       wide['controls'] === 'sidebar' &&
       wide['scrim'] === false &&
       wide['overflow'] === 0 &&
-      wide['sidebarWidth'] === 220,
+      wide['sidebarWidth'] === 220 &&
+      wide['background'] === EXPECTED_SIDEBAR_POLISH.lightBg,
     JSON.stringify(wide),
   );
 
@@ -4461,7 +4804,8 @@ async function assertResponsiveLayout(cdp: CdpClient, sessionId: string, checks:
       openedWidth > 0 &&
       openedWidth <= 320 &&
       openedProbe?.['sidebarLeft'] === 0 &&
-      openedProbe?.['overflow'] === 0,
+      openedProbe?.['overflow'] === 0 &&
+      openedProbe?.['background'] === EXPECTED_SIDEBAR_POLISH.drawerBg,
     JSON.stringify(openedProbe),
   );
 
