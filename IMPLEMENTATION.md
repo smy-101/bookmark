@@ -12,7 +12,8 @@
 | Phase 1 | `20aee95` | 响应式断点与 ≤900px 侧栏抽屉、紧凑多列列表、空态 / 错误态 / 骨架重做、搜索面板（不可打开排后并跳过、行内原因、`<mark>` 命中高亮、无结果空态、`kbd` 提示、加载转圈） |
 | Phase 2 | `da70282` | 分组头整行进文件夹、直属组去头、面包屑只留祖先（H1 即路径尾项）、空子文件夹芯片、`<main>` + 跳转链接、树 roving tabindex / `role="group"` / ↑↓ Home End → ←、对话框正文聚焦与 Tab 循环、芯片与视图按钮 ≥ 32px、「文件夹」标题行 |
 | Phase 3 | `ee5187c` | 方向 A 令牌整体重写：卡片去描边与悬停描边、分组间留白细线、侧栏同底分界、圆角三档、40px 图标块、真图标放进统一底板、列表 24px 图标、计数与路径去药丸 |
-| Phase 4 | （本提交） | `assets/icon.svg` 与 `public/icon/*.png` 统一到 `#0969da`、spec / GLOSSARY / README / 手动验收清单同步、`IMPLEMENTATION.md`、票 09 收尾 |
+| Phase 4 | `1949af2` | `assets/icon.svg` 与 `public/icon/*.png` 统一到 `#0969da`、spec / GLOSSARY / README / 手动验收清单同步、`IMPLEMENTATION.md`、票 09 收尾 |
+| 收尾 | `076d422`、`88c2aeb` | 去掉三个未使用的 CSS 令牌；从抽屉里打开搜索面板时先把焦点交给工具栏开关 |
 
 ## 验证（最终状态）
 
