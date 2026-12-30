@@ -7,6 +7,7 @@ const CARD_ICON_CLASSES: SiteIconClassNames = {
   favicon: 'card__favicon',
   avatar: 'card__avatar',
   generic: 'card__generic',
+  icon: 'card__icon',
 };
 
 /**

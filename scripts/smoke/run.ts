@@ -1141,8 +1141,10 @@ async function assertSkeletonLayout(cdp: CdpClient, sessionId: string, checks: C
   );
   const near = (a: unknown, b: unknown): boolean => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1;
   checks.add(
-    '骨架与真实布局同形：占位卡片的列宽、占位行的高度与加载完成后一致',
-    near(skeletonCard?.['w'], realCard?.['w']) && near(skeletonRow?.['h'], realRow?.['h']),
+    '骨架与真实布局同形：占位卡片的宽度与高度、占位行的高度都与加载完成后一致',
+    near(skeletonCard?.['w'], realCard?.['w']) &&
+      near(skeletonCard?.['h'], realCard?.['h']) &&
+      near(skeletonRow?.['h'], realRow?.['h']),
     JSON.stringify({ skeletonCard, realCard, skeletonRow, realRow }),
   );
 }

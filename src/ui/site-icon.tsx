@@ -9,6 +9,8 @@ export interface SiteIconClassNames {
   readonly favicon: string;
   readonly avatar: string;
   readonly generic: string;
+  /** 网站图标的统一底板：真图标也放进和首字母占位同尺寸的圆角块里。 */
+  readonly icon: string;
 }
 
 export interface SiteIconProps extends Pick<BookmarkViewProps, 'displayName' | 'url' | 'hostname' | 'openable'> {
@@ -62,14 +64,16 @@ function Favicon({
     return <Avatar displayName={displayName} hostname={hostname} className={classNames.avatar} />;
   }
   return (
-    <img
-      className={classNames.favicon}
-      src={loaded.src}
-      width={FAVICON_SIZE}
-      height={FAVICON_SIZE}
-      alt=""
-      onError={() => setLoaded(null)}
-    />
+    <span className={classNames.icon} aria-hidden="true">
+      <img
+        className={classNames.favicon}
+        src={loaded.src}
+        width={FAVICON_SIZE}
+        height={FAVICON_SIZE}
+        alt=""
+        onError={() => setLoaded(null)}
+      />
+    </span>
   );
 }
 

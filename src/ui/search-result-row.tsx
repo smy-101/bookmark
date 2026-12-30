@@ -20,6 +20,7 @@ const SEARCH_ICON_CLASSES: SiteIconClassNames = {
   favicon: 'search-result__favicon',
   avatar: 'search-result__avatar',
   generic: 'search-result__generic',
+  icon: 'search-result__icon',
 };
 
 /** 输入框 `aria-activedescendant` 指向的结果行 id。 */
