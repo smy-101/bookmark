@@ -19,13 +19,11 @@
   --fg-faint: #a1a1aa;
   --border: rgb(12 12 9 / 14%);
   --border-subtle: rgb(12 12 9 / 8%);
-  --border-strong: rgb(12 12 9 / 28%);
   --accent: #0969da;
   --accent-fg: #ffffff;
   --accent-bg: #ecf4fe;
   --focus: #0969da;
   --card-bg: transparent;
-  --card-bg-hover: #f4f4f1;
   --disabled-fg: #57606a;
   --shadow: rgb(12 12 9 / 16%);
   --backdrop: rgb(12 12 9 / 32%);
@@ -39,7 +37,6 @@
   --radius-control: 8px;
   --radius-card: 16px;
   --radius-dialog: 16px;
-  --radius-pill: 999px;
 }
 
 :root[data-theme='dark'] {
@@ -57,13 +54,11 @@
   --fg-faint: #6e7781;
   --border: rgb(255 255 255 / 14%);
   --border-subtle: rgb(255 255 255 / 8%);
-  --border-strong: rgb(255 255 255 / 28%);
   --accent: #6cb6ff;
   --accent-fg: #0b1220;
   --accent-bg: #1b2a3d;
   --focus: #6cb6ff;
   --card-bg: transparent;
-  --card-bg-hover: #1c1f25;
   --disabled-fg: #a5aeb8;
   --shadow: rgb(0 0 0 / 55%);
   --backdrop: rgb(0 0 0 / 58%);
