@@ -39,6 +39,8 @@ import {
   EXPECTED_SEARCH_NO_MATCH_QUERY,
   EXPECTED_SEARCH_PLACEHOLDER,
   EXPECTED_SEARCH_QUERY,
+  EXPECTED_SKELETON,
+  EXPECTED_TYPE_SCALE,
   EXPECTED_SEARCH_RESULTS,
   EXPECTED_SEARCH_SHORTCUT_KEYS,
   EXPECTED_SEARCH_STATUS,
@@ -697,7 +699,9 @@ async function driveNewtab(
   await assertFixtureLoaded(cdp, sessionId, checks);
   await assertDirectBookmarks(cdp, sessionId, checks);
   await assertCardsAndFavicons(cdp, sessionId, checks, collector.events);
+  await assertTypography(cdp, sessionId, checks);
   await assertCardContrast(cdp, sessionId, checks);
+  await assertSkeletonLayout(cdp, sessionId, checks);
   await assertLiveFollow(cdp, sessionId, checks);
   await assertSidebarNavigation(cdp, sessionId, checks);
   await assertPinyinSearch(cdp, sessionId, checks, pinyinChunks, collector.events);
@@ -1007,6 +1011,129 @@ async function assertLiveFollow(cdp: CdpClient, sessionId: string, checks: Check
     `删除后页面在 1 秒内跟随（实测 ${afterRemove.elapsedMs} ms）`,
     afterRemove.ok,
     JSON.stringify(afterRemove.value?.map((card) => [card.title, card.host])),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 票 09：基准字号与字体栈、读取中的骨架
+// ---------------------------------------------------------------------------
+
+const TYPE_SCALE_EXPRESSION = `(() => {
+  const size = (selector) => {
+    const el = document.querySelector(selector);
+    return el ? parseFloat(getComputedStyle(el).fontSize) : null;
+  };
+  return {
+    root: size('html'),
+    body: size('body'),
+    title: size('.card__title'),
+    host: size('.card__host'),
+    family: getComputedStyle(document.body).fontFamily,
+  };
+})()`;
+
+/** 票 09：浏览器会往新标签页注入 `body { font-size: 75% }`；页面必须显式声明基准字号与字体栈，卡片标题要大于域名。 */
+async function assertTypography(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 09 基准字号与字体栈]');
+  const probe = asRecord(await evaluate<unknown>(cdp, sessionId, TYPE_SCALE_EXPRESSION));
+  const want = EXPECTED_TYPE_SCALE;
+  const family = asString(probe?.['family']) ?? '';
+  checks.add(
+    `根元素与 body 的计算字号都是 ${want.baseFontSize}px（没有被浏览器注入的 body{font-size:75%} 压小）`,
+    probe?.['root'] === want.baseFontSize && probe?.['body'] === want.baseFontSize,
+    JSON.stringify(probe),
+  );
+  checks.add(
+    `卡片标题 ${want.cardTitleFontSize}px 大于域名 ${want.cardHostFontSize}px（主文字不小过辅文字）`,
+    probe?.['title'] === want.cardTitleFontSize && probe?.['host'] === want.cardHostFontSize,
+    JSON.stringify(probe),
+  );
+  checks.add(
+    `body 的字体栈以 ${want.bodyFontFamilyStart} 开头（页面自己声明的系统字体栈）`,
+    family.startsWith(want.bodyFontFamilyStart),
+    family,
+  );
+}
+
+const SKELETON_EXPRESSION = `(() => {
+  const skeleton = document.querySelector('.skeleton');
+  if (!skeleton) return null;
+  const cards = skeleton.querySelector('.cards');
+  const rect = (el) => {
+    if (!el) return null;
+    const box = el.getBoundingClientRect();
+    return { w: Math.round(box.width), h: Math.round(box.height) };
+  };
+  return {
+    role: skeleton.getAttribute('role') ?? '',
+    busy: skeleton.getAttribute('aria-busy') ?? '',
+    cards: skeleton.querySelectorAll('.skeleton__card').length,
+    columns: cards ? getComputedStyle(cards).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
+    card: rect(skeleton.querySelector('.skeleton__card')),
+    sidebarRows: document.querySelectorAll('.sidebar__skeleton .skeleton__row').length,
+    row: rect(document.querySelector('.sidebar__skeleton .skeleton__row')),
+    h1: document.querySelector('h1')?.textContent ?? null,
+  };
+})()`;
+
+/** 真实布局里第一张卡片与第一行文件夹的尺寸，用来核对骨架与它同形。 */
+const REAL_SHAPE_EXPRESSION = `(() => {
+  const rect = (el) => {
+    if (!el) return null;
+    const box = el.getBoundingClientRect();
+    return { w: Math.round(box.width), h: Math.round(box.height) };
+  };
+  return {
+    card: rect(document.querySelector('.group[data-kind="direct"] .cards > li')),
+    row: rect(document.querySelector('.sidebar [role="treeitem"]')),
+  };
+})()`;
+
+/** 让首次读取永远不返回：页面停在读取中的骨架态。这是测试代码，在页面上下文里替换，不经过扩展代码。 */
+const NEVER_RESOLVING_TREE_SOURCE = `(() => { try { chrome.bookmarks.getTree = () => new Promise(() => {}); } catch (error) {} })();`;
+
+/** 票 09：读取中的骨架与真实布局同形（列数、列宽、行高），加载完成时不跳动。 */
+async function assertSkeletonLayout(cdp: CdpClient, sessionId: string, checks: Checks): Promise<void> {
+  console.log('\n[票 09 读取中的骨架]');
+  const { identifier } = await cdp.send<{ identifier: string }>(
+    'Page.addScriptToEvaluateOnNewDocument',
+    { source: NEVER_RESOLVING_TREE_SOURCE },
+    sessionId,
+  );
+  await cdp.send('Page.reload', {}, sessionId);
+  const shown = await waitForExpression<unknown>(
+    cdp,
+    sessionId,
+    SKELETON_EXPRESSION,
+    (value) => asRecord(value)?.['cards'] === EXPECTED_SKELETON.cards,
+    10_000,
+  );
+  const probe = asRecord(shown.value);
+  await screenshot(cdp, sessionId, 'newtab-skeleton.png');
+  await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, sessionId);
+  await cdp.send('Page.reload', {}, sessionId);
+  await waitForPage(cdp, sessionId, (state) => state.readyState === 'complete' && state.h1 === FIXTURE_FOLDER_NAMES.bar, 10_000);
+  const real = asRecord(await evaluate<unknown>(cdp, sessionId, REAL_SHAPE_EXPRESSION));
+  const skeletonCard = asRecord(probe?.['card']);
+  const realCard = asRecord(real?.['card']);
+  const skeletonRow = asRecord(probe?.['row']);
+  const realRow = asRecord(real?.['row']);
+  checks.add(
+    `读取中显示骨架（role=status、aria-busy）：主视图 ${EXPECTED_SKELETON.cards} 张占位卡片、${EXPECTED_GRID_COLUMNS.narrow} 列，侧栏 ${EXPECTED_SKELETON.sidebarRows} 行占位，此时没有主视图标题`,
+    shown.ok &&
+      probe?.['role'] === 'status' &&
+      probe?.['busy'] === 'true' &&
+      probe?.['cards'] === EXPECTED_SKELETON.cards &&
+      probe?.['columns'] === EXPECTED_GRID_COLUMNS.narrow &&
+      probe?.['sidebarRows'] === EXPECTED_SKELETON.sidebarRows &&
+      probe?.['h1'] === null,
+    JSON.stringify(probe),
+  );
+  const near = (a: unknown, b: unknown): boolean => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1;
+  checks.add(
+    '骨架与真实布局同形：占位卡片的列宽、占位行的高度与加载完成后一致',
+    near(skeletonCard?.['w'], realCard?.['w']) && near(skeletonRow?.['h'], realRow?.['h']),
+    JSON.stringify({ skeletonCard, realCard, skeletonRow, realRow }),
   );
 }
 

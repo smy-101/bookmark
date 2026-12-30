@@ -32,12 +32,6 @@
   --avatar-bg-l: 90%;
   --avatar-fg-s: 65%;
   --avatar-fg-l: 28%;
-  font-family:
-    system-ui,
-    -apple-system,
-    'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
 }
 
 :root[data-theme='dark'] {
@@ -71,11 +65,25 @@
   --avatar-fg-l: 80%;
 }
 
+/*
+ * 基准字号与字体栈必须显式写在 body 上：浏览器会往新标签页注入
+ * `body { font-size: 75%; font-family: … }`，不声明的话卡片标题只有 12px、比域名还小，写在 :root 上的字体栈也会被覆盖。
+ * 页面里所有文字角色各自写显式 rem 字号，不依赖继承。
+ */
 body {
   margin: 0;
   min-height: 100vh;
   background: var(--bg);
   color: var(--fg);
+  font-size: 100%;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI Variable Text',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    sans-serif;
 }
 
 /* 页面布局：左侧栏 + 右主区域（工具栏 + 内容区）。 */
@@ -144,7 +152,7 @@ body {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 6px 8px 6px 4px;
+  padding: 4px 8px 4px 2px;
   border-radius: 6px;
   cursor: pointer;
   user-select: none;
@@ -202,12 +210,13 @@ body {
   font-weight: 600;
 }
 
+/* 命中区 24×24（WCAG 2.5.8 的下限），箭头本身仍是 14px。 */
 .tree-row__toggle {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -296,6 +305,13 @@ body {
 
 .chevron--expanded {
   transform: rotate(90deg);
+}
+
+/* 系统要求减少动效时，箭头直接到位。 */
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
 }
 
 /* ---------- 工具栏 ---------- */
@@ -832,11 +848,17 @@ body {
   min-width: 0;
 }
 
+/* 标题是卡片的主文字：显式 15px / 500，最多两行，超长用省略号（完整标题在 title 提示里）。 */
 .card__title {
   color: var(--fg);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .card__host {
@@ -907,11 +929,51 @@ body {
   outline-offset: 2px;
 }
 
+/* ---------- 读取中的骨架：与真实布局同形（侧栏几行、主视图一屏卡片），加载完成时不跳动 ---------- */
+
 .skeleton__row {
-  height: 40px;
-  margin-bottom: 8px;
-  border-radius: 8px;
+  height: 32px;
+  margin-bottom: 4px;
+  border-radius: 6px;
   background: var(--bg-subtle);
+}
+
+.skeleton__card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+
+.skeleton__icon,
+.skeleton__line {
+  display: block;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+}
+
+.skeleton__icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+}
+
+.skeleton__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.skeleton__line--title {
+  height: 12px;
+  width: 62%;
+}
+
+.skeleton__line--host {
+  height: 10px;
+  width: 40%;
 }
 
 /* ---------- 搜索面板 ---------- */

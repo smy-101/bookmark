@@ -252,6 +252,26 @@ export const EXPECTED_HTML_LANG = 'zh-CN';
 /** 票 04 冒烟：卡片网格列数：1280 视口 3 列、1760 视口 4 列；1760 视口下侧栏收起也不能超过 4 列。 */
 export const EXPECTED_GRID_COLUMNS = { narrow: 3, wide: 4, collapsedWide: 4 } as const;
 
+/** 票 09 冒烟：基准字号与卡片文字层级（px）。浏览器会往新标签页注入 `body { font-size: 75% }`，页面必须自己把基准字号写回来。 */
+export const EXPECTED_TYPE_SCALE = {
+  /** 根元素与 body 的计算字号：body 不能被注入的 75% 压小。 */
+  baseFontSize: 16,
+  /** 卡片标题（主文字）的计算字号，必须大于域名。 */
+  cardTitleFontSize: 15,
+  /** 卡片域名（辅文字）的计算字号。 */
+  cardHostFontSize: 13,
+  /** body 的字体栈以它开头：页面自己声明的系统字体栈，而不是浏览器注入的那份。 */
+  bodyFontFamilyStart: 'system-ui',
+} as const;
+
+/** 票 09 冒烟：读取中的骨架与真实布局同形。 */
+export const EXPECTED_SKELETON = {
+  /** 主视图骨架卡片数（3 列 × 3 行）。 */
+  cards: 9,
+  /** 侧栏骨架行数。 */
+  sidebarRows: 4,
+} as const;
+
 /** 票 04 冒烟：「上次浏览的文件夹」在 localStorage 的键名（spec「偏好与首帧」）。 */
 export const EXPECTED_LAST_FOLDER_KEY = 'bookmark-newtab.last-folder';
 

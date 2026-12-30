@@ -5,6 +5,9 @@ import { HELP_TITLE } from './help-text';
 import { HelpIcon } from './icons';
 import { SidebarRow } from './sidebar-row';
 
+/** 读取中的骨架行数。 */
+const SKELETON_ROWS = 4;
+
 interface SidebarProps {
   readonly snapshot: BookmarkSnapshot | null;
   readonly currentFolderId: string | null;
@@ -68,22 +71,31 @@ export function Sidebar({
   return (
     <aside className={collapsed ? 'sidebar sidebar--collapsed' : 'sidebar'} inert={collapsed} aria-label="侧栏">
       <div className="sidebar__brand">书签新标签页</div>
-      <div className="sidebar__tree" role="tree" aria-label="文件夹" ref={treeRef}>
-        {rows.map((row) => (
-          <SidebarRow
-            key={row.folderId}
-            folderId={row.folderId}
-            displayName={row.displayName}
-            depth={row.depth}
-            hasChildren={row.hasChildren}
-            expanded={row.expanded}
-            current={row.current}
-            lockedOpen={autoAncestors.includes(row.folderId)}
-            onSelect={onSelectFolder}
-            onToggle={handleToggle}
-          />
-        ))}
-      </div>
+      {snapshot === null ? (
+        // 读取中：几行占位，高度与真实文件夹行一致，加载完成时不跳动。
+        <div className="sidebar__tree sidebar__skeleton" aria-hidden="true">
+          {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+            <div key={i} className="skeleton__row" />
+          ))}
+        </div>
+      ) : (
+        <div className="sidebar__tree" role="tree" aria-label="文件夹" ref={treeRef}>
+          {rows.map((row) => (
+            <SidebarRow
+              key={row.folderId}
+              folderId={row.folderId}
+              displayName={row.displayName}
+              depth={row.depth}
+              hasChildren={row.hasChildren}
+              expanded={row.expanded}
+              current={row.current}
+              lockedOpen={autoAncestors.includes(row.folderId)}
+              onSelect={onSelectFolder}
+              onToggle={handleToggle}
+            />
+          ))}
+        </div>
+      )}
       <div className="sidebar__footer">
         <button
           type="button"

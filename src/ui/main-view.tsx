@@ -6,6 +6,9 @@ import { folderGroups, isEmptyFolder } from '~/src/domain/navigation';
 import { FolderGroupSection } from './group';
 import { FolderIcon } from './icons';
 
+/** 读取中的骨架卡片数：按最常见的 3 列网格铺满一屏。 */
+const SKELETON_CARDS = 9;
+
 interface MainViewProps {
   readonly state: SyncState;
   readonly currentFolder: SnapshotFolder | null;
@@ -14,14 +17,22 @@ interface MainViewProps {
   readonly onSelectFolder: (folderId: string) => void;
 }
 
-/** 读取中的骨架：几行灰色占位，用 status 告知辅助技术内容还没到。 */
+/** 读取中的骨架：与真实布局同形的一屏卡片（侧栏另有几行占位），用 status 告知辅助技术内容还没到。 */
 function Skeleton(): JSX.Element {
   return (
     <div className="skeleton" role="status" aria-busy="true">
       <span className="visually-hidden">正在读取书签</span>
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="skeleton__row" aria-hidden="true" />
-      ))}
+      <div className="cards skeleton__cards" aria-hidden="true">
+        {Array.from({ length: SKELETON_CARDS }, (_, i) => (
+          <div key={i} className="skeleton__card">
+            <span className="skeleton__icon" />
+            <span className="skeleton__lines">
+              <span className="skeleton__line skeleton__line--title" />
+              <span className="skeleton__line skeleton__line--host" />
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

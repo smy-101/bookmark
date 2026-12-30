@@ -41,9 +41,10 @@ export const BookmarkCard = memo(function BookmarkCard({
   );
 
   if (openable) {
+    // title 提示给出完整标题（卡片里最多两行省略）；不可打开书签的 title 是它的原因，两者不冲突。
     return (
       <li className="card">
-        <a className="card__body" href={url} target="_blank" rel="noopener noreferrer">
+        <a className="card__body" href={url} target="_blank" rel="noopener noreferrer" title={displayName}>
           {content}
         </a>
       </li>
