@@ -1,6 +1,6 @@
 {
   "name": "bookmark-newtab",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "只读、纯本地的 Chrome 新标签页扩展：按文件夹展示 Chrome 原生书签，支持不用切输入法的拼音搜索。",
