@@ -17,7 +17,7 @@ export const EXTENSION_PAGES_CSP = [
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: '书签新标签页',
+    name: '书签页',
     description:
       '打开新标签页就是自己的 Chrome 书签：按文件夹分组展示，支持不用切输入法的拼音搜索。只读、不联网。',
     // 权限恰好三项，不得新增（ADR-0002）。

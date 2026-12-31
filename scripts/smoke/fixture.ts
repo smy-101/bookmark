@@ -260,7 +260,7 @@ export const EXPECTED_FOLDER_DELETED_TOAST = '该文件夹已被删除';
 export const EXPECTED_EMPTY_FOLDER_TEXT = '这个文件夹是空的';
 
 /** 票 01 冒烟：页面标题与界面语言（UI 期望值，只改这里）。 */
-export const EXPECTED_PAGE_TITLE = '书签新标签页';
+export const EXPECTED_PAGE_TITLE = '书签页';
 export const EXPECTED_HTML_LANG = 'zh-CN';
 
 /** 票 04 冒烟：卡片网格列数：1280 视口 3 列、1760 视口 4 列；1760 视口下侧栏收起也不能超过 4 列。 */

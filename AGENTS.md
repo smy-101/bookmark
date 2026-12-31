@@ -1,4 +1,4 @@
-# 书签新标签页（Bookmark Newtab）
+# 书签页（Bookmark Newtab）
 
 一个只读的 Chrome 新标签页扩展：把 Chrome 原生书签按**文件夹**分组展示，支持不用切输入法的本地搜索（拼音全拼 / 首字母 / 混输、域名）。技术栈：WXT + React 19 + TypeScript（strict）+ 纯 CSS + `pinyin-pro`。术语见 `GLOSSARY.md`，决策见 `docs/adr/`，当前功能 spec 与票见 `.scratch/`。
 

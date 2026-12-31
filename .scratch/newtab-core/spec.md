@@ -106,7 +106,7 @@ Status: ready-for-agent
 - WXT 0.20 + React 19 + TypeScript（strict）+ 纯 CSS + `pinyin-pro` 3.x；npm；Vitest 做 Seam 1；冒烟脚本用 Node 自带的 WebSocket 直连 CDP，不引入 Playwright / Puppeteer。
 - **字体**：只用系统字体栈（`system-ui` 起头），不打包任何字体、不引远程字体。`body` 显式声明 `font-size: 100%` 与字体栈——浏览器会往新标签页注入 `body { font-size: 75%; font-family: … }`，不声明的话卡片标题只有 12px、比域名还小；每个文字角色各自写显式字号（卡片标题 15px / 500、域名 13px、侧栏行 14px、分组名 16px、H1 24px）。
 - 目录布局沿用参考实现：`entrypoints/newtab/` 是新标签页入口；`src/domain`（纯逻辑）、`src/platform/chrome`（Chrome 适配器）、`src/sync`（同步协调器）、`src/search`（搜索引擎）、`src/ui` 与 `src/hooks`（界面）。
-- Manifest V3：名称「书签新标签页」，版本与 `package.json` 一致（当前 0.2.2），中文描述；`chrome_url_overrides.newtab`；权限恰好是 `bookmarks`、`favicon`、`storage`；没有 background、content_scripts、host_permissions、web_accessible_resources；图标 16 / 32 / 48 / 128（占位 SVG 生成）；不设最低 Chrome 版本。
+- Manifest V3：名称「书签页」，版本与 `package.json` 一致（当前 0.2.2），中文描述；`chrome_url_overrides.newtab`；权限恰好是 `bookmarks`、`favicon`、`storage`；没有 background、content_scripts、host_permissions、web_accessible_resources；图标 16 / 32 / 48 / 128（占位 SVG 生成）；不设最低 Chrome 版本。
 - 扩展页 CSP：`script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'`。拼音库因此必须打包进扩展，不能从网络加载。
 - 构建产物只有一个新标签页入口；首帧主题脚本是扩展包内的外部脚本（CSP 禁止内联脚本）。
 - **自动检查与打包**：GitHub Actions（`.github/workflows/package.yml`）在推送 `main`、向 `main` 提 PR 或手动触发时跑 `lint` / `typecheck` / `test` 并 `wxt zip`，zip 作为构建产物上传；推送与 `package.json` 版本一致的 `v<版本号>` 标签时另建 GitHub Release 附上 zip。zip 根目录即 `manifest.json`，可直接上传商店。
