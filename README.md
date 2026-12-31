@@ -86,7 +86,7 @@ npm install
 发一个版本的步骤：
 
 1. 把 `package.json` 的 `version` 改成新版本并合并到 `main`。
-2. 打标签并推送：`git tag v0.2.2 && git push origin v0.2.2`。
+2. 打标签并推送：`git tag v0.2.3 && git push origin v0.2.3`。
 3. 等工作流跑完，Releases 页面就有带 zip 的新版本，用户按上面的「安装」加载；zip 也可以直接上传 Chrome Web Store。
 
 冒烟（`npm run smoke`）需要 WSL2 + Windows 侧 Edge，不在 CI 里跑；发布前请在本地跑一次。
